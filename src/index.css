@@ -60,6 +60,7 @@
 .font-sheet {
   font-family: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
   font-feature-settings: "liga" 0;
+  letter-spacing: 0;
 }
 
 .sheet-scroll {

@@ -1406,10 +1406,10 @@ export const StageView: React.FC<StageViewProps> = ({
                           <div className="overflow-x-auto no-scrollbar">
                             {display.showChords && (
                               <pre
-                                className={`whitespace-pre font-bold tracking-tight select-none ${
+                                className={`whitespace-pre font-bold select-none ${
                                   isDark ? 'text-[#f5a623]' : 'text-amber-700'
                                 }`}
-                                style={{ lineHeight: 1.25 }}
+                                style={{ lineHeight: 1.25, letterSpacing: 0 }}
                               >
                                 {renderAlignedChordLine(
                                   line,
@@ -1424,6 +1424,7 @@ export const StageView: React.FC<StageViewProps> = ({
                               className={`whitespace-pre font-normal ${
                                 isDark ? 'text-[#f5f0e8]' : 'text-[#1c1916]'
                               }`}
+                              style={{ letterSpacing: 0 }}
                             >
                               {line.lyrics}
                             </pre>
