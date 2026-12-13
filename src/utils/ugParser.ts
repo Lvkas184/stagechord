@@ -1,0 +1,425 @@
+import type { ChordPosition, Song, SongLine, SongSection } from '../types/song.ts';
+import { isChordLine, transposeChord } from './chords.ts';
+
+let idCounter = 1;
+function uid(prefix = 'id'): string {
+  idCounter += 1;
+  return `${prefix}_${Date.now().toString(36)}_${idCounter.toString(36)}`;
+}
+
+// Common Ultimate Guitar page UI noise lines when someone copies a full page
+const UG_NOISE_LINES = new Set([
+  'chords',
+  'strumming',
+  'strumming pattern',
+  'rate this tab',
+  'transpose',
+  'autoscroll',
+  'simplify',
+  'use a mixing console in pro version',
+  'continue',
+  'font size',
+  'capo:',
+  'tuning:',
+  'difficulty:',
+  'author:',
+  'last edit:',
+  'official',
+  'pro',
+  'listen',
+  'play',
+]);
+
+function isTabLine(line: string): boolean {
+  const trimmed = line.trim();
+  return /^[eBGDAE]\|[-0-9hHpPb/\\~x*()|\s]+/.test(trimmed);
+}
+
+function extractChordsFromLine(line: string): ChordPosition[] {
+  const chords: ChordPosition[] = [];
+  const regex = /\S+/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(line)) !== null) {
+    chords.push({
+      chord: match[0],
+      index: match.index,
+    });
+  }
+  return chords;
+}
+
+/**
+ * Parses a ChordPro line like "[G]Almost heaven, [Em]West Virginia"
+ * into ChordPosition[] and plain lyrics.
+ */
+function parseChordProLine(line: string): { chords: ChordPosition[]; lyrics: string } {
+  const chords: ChordPosition[] = [];
+  let lyrics = '';
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === '[') {
+      const close = line.indexOf(']', i);
+      if (close > i + 1) {
+        const chord = line.slice(i + 1, close).trim();
+        if (chord) {
+          chords.push({ chord, index: lyrics.length });
+        }
+        i = close + 1;
+        continue;
+      }
+    }
+    lyrics += line[i];
+    i++;
+  }
+  return { chords, lyrics };
+}
+
+function isChordProInlineLine(line: string): boolean {
+  // e.g. "[G]When I find [D]myself" — has [Chord] mixed with text outside brackets
+  const trimmed = line.trim();
+  if (/^\[[^\]]+\]$/.test(trimmed)) return false; // Section header like [Chorus]
+  return /\[[A-GH][#b]?[^\]]*\]/.test(trimmed);
+}
+
+export interface ParsedSongResult {
+  title: string;
+  artist: string;
+  originalKey: string;
+  capo: number;
+  bpm: number;
+  notes: string;
+  sections: SongSection[];
+  chordCount: number;
+}
+
+/**
+ * Smart parser for Ultimate Guitar Copy/Paste, PDF-extracted text, and ChordPro files.
+ */
+export function parseUltimateGuitarText(rawText: string, fallbackTitle = 'Neuer Song'): ParsedSongResult {
+  const normalized = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const rawLines = normalized.split('\n');
+
+  let title = '';
+  let artist = '';
+  let originalKey = '';
+  let capo = 0;
+  let bpm = 100;
+  const noteParts: string[] = [];
+
+  const bodyLines: string[] = [];
+  let seenFirstSectionOrChord = false;
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i];
+    const trimmed = line.trim();
+    const lower = trimmed.toLowerCase();
+
+    // ChordPro directives: {title: ...}, {artist: ...}, {key: ...}, {capo: ...}, {tempo: ...}
+    const directiveMatch = trimmed.match(/^\{(\w+)\s*:\s*(.+?)\}$/);
+    if (directiveMatch) {
+      const key = directiveMatch[1].toLowerCase();
+      const val = directiveMatch[2].trim();
+      if (key === 'title' || key === 't') title = val;
+      else if (key === 'artist' || key === 'subtitle' || key === 'st') artist = val;
+      else if (key === 'key') originalKey = val;
+      else if (key === 'capo') capo = parseInt(val, 10) || 0;
+      else if (key === 'tempo' || key === 'bpm') bpm = parseInt(val, 10) || 100;
+      else if (key === 'comment' || key === 'c') {
+        bodyLines.push(`[${val}]`);
+      }
+      continue;
+    }
+
+    // UG metadata lines before body starts
+    if (!seenFirstSectionOrChord) {
+      if (UG_NOISE_LINES.has(lower)) continue;
+
+      const keyMatch = trimmed.match(/^Key\s*:\s*([A-GH][#b]?m?)/i);
+      if (keyMatch) {
+        originalKey = keyMatch[1];
+        continue;
+      }
+
+      const capoMatch = trimmed.match(/^Capo\s*:\s*(\d+)/i);
+      if (capoMatch) {
+        capo = Math.min(11, Math.max(0, parseInt(capoMatch[1], 10) || 0));
+        continue;
+      }
+
+      const bpmMatch = trimmed.match(/^(?:BPM|Tempo)\s*:\s*(\d+)/i);
+      if (bpmMatch) {
+        bpm = Math.min(240, Math.max(40, parseInt(bpmMatch[1], 10) || 100));
+        continue;
+      }
+
+      const tuningMatch = trimmed.match(/^Tuning\s*:\s*(.+)$/i);
+      if (tuningMatch) {
+        if (!/e\s*a\s*d\s*g\s*b\s*e/i.test(tuningMatch[1])) {
+          noteParts.push(`Tuning: ${tuningMatch[1].trim()}`);
+        }
+        continue;
+      }
+
+      const titleMetaMatch = trimmed.match(/^Title\s*:\s*(.+)$/i);
+      if (titleMetaMatch) {
+        title = titleMetaMatch[1].trim();
+        continue;
+      }
+
+      const artistMetaMatch = trimmed.match(/^(?:Artist|By)\s*:\s*(.+)$/i);
+      if (artistMetaMatch) {
+        artist = artistMetaMatch[1].trim();
+        continue;
+      }
+
+      // UG Header format: "Song Name Chords by Artist Name" or "Song Name - Artist"
+      if (!title && trimmed && !/^\[.+\]$/.test(trimmed) && !isChordLine(trimmed) && !isTabLine(trimmed)) {
+        const ugHeader = trimmed.match(/^(.+?)\s+(?:Chords|Tab|Tabs)\s+by\s+(.+)$/i);
+        if (ugHeader) {
+          title = ugHeader[1].trim();
+          artist = ugHeader[2].trim();
+          continue;
+        }
+        const dashHeader = trimmed.match(/^(.+?)\s+[–—-]\s+(.+)$/);
+        if (dashHeader && i < 3) {
+          title = dashHeader[1].trim();
+          artist = dashHeader[2].trim();
+          continue;
+        }
+        if (i === 0 && trimmed.length < 70 && !/[.,!?]$/.test(trimmed)) {
+          title = trimmed;
+          continue;
+        }
+      }
+    }
+
+    if (/^\[.+\]$/.test(trimmed) || isChordLine(trimmed) || isChordProInlineLine(trimmed)) {
+      seenFirstSectionOrChord = true;
+    }
+
+    bodyLines.push(line);
+  }
+
+  // Build sections & lines
+  const sections: SongSection[] = [];
+  let currentSection: SongSection | null = null;
+  let chordCount = 0;
+  let firstDetectedChord = '';
+
+  const ensureSection = (name = 'Song') => {
+    if (!currentSection) {
+      currentSection = {
+        id: uid('sec'),
+        name,
+        lines: [],
+      };
+      sections.push(currentSection);
+    }
+    return currentSection;
+  };
+
+  for (let i = 0; i < bodyLines.length; i++) {
+    const line = bodyLines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      if (currentSection && currentSection.lines.length > 0) {
+        const last = currentSection.lines[currentSection.lines.length - 1];
+        if (last.type !== 'empty') {
+          currentSection.lines.push({ id: uid('ln'), type: 'empty' });
+        }
+      }
+      continue;
+    }
+
+    // Section header like [Verse 1], [Chorus], [Bridge], [Intro], [Solo], [Outro]
+    const bracketHeader = trimmed.match(/^\[([^\]]+)\]$/);
+    const colonHeader =
+      !bracketHeader &&
+      /^(Intro|Verse\s*\d*|Strophe\s*\d*|Pre-Chorus|Chorus|Refrain|Bridge|Solo|Interlude|Instrumental|Outro|Ending|Hook|Tag)\s*:?$/i.test(
+        trimmed
+      );
+
+    if (bracketHeader || colonHeader) {
+      const sectionName = bracketHeader ? bracketHeader[1].trim() : trimmed.replace(/:$/, '').trim();
+      currentSection = {
+        id: uid('sec'),
+        name: sectionName,
+        lines: [],
+      };
+      sections.push(currentSection);
+      continue;
+    }
+
+    const sec = ensureSection('Intro / Teil 1');
+
+    // Tab line
+    if (isTabLine(line)) {
+      sec.lines.push({ id: uid('tab'), type: 'tab', text: line.trimEnd() });
+      continue;
+    }
+
+    // Inline ChordPro line
+    if (isChordProInlineLine(line)) {
+      const { chords, lyrics } = parseChordProLine(line);
+      chordCount += chords.length;
+      if (!firstDetectedChord && chords.length > 0) firstDetectedChord = chords[0].chord;
+      sec.lines.push({
+        id: uid('ln'),
+        type: 'chords-lyrics',
+        chords,
+        lyrics,
+      });
+      continue;
+    }
+
+    // Chord line above lyric line
+    if (isChordLine(line)) {
+      const chords = extractChordsFromLine(line);
+      chordCount += chords.length;
+      if (!firstDetectedChord && chords.length > 0) {
+        const real = chords.find((c) => /^[A-GH]/.test(c.chord.replace(/^[([*]+/, '')));
+        if (real) firstDetectedChord = real.chord.replace(/^[([*]+/, '').replace(/[)\]*.,:;!]+$/, '');
+      }
+
+      // Check if next line is a lyric line (not empty, not section header, not chord line, not tab)
+      const nextLine = i + 1 < bodyLines.length ? bodyLines[i + 1] : '';
+      const nextTrimmed = nextLine.trim();
+      const nextIsLyric =
+        nextTrimmed.length > 0 &&
+        !/^\[.+\]$/.test(nextTrimmed) &&
+        !isChordLine(nextLine) &&
+        !isTabLine(nextLine) &&
+        !isChordProInlineLine(nextLine);
+
+      if (nextIsLyric) {
+        sec.lines.push({
+          id: uid('ln'),
+          type: 'chords-lyrics',
+          chords,
+          lyrics: nextLine.trimEnd(),
+        });
+        i++; // consume next line
+      } else {
+        sec.lines.push({
+          id: uid('ln'),
+          type: 'chords-only',
+          chords,
+          raw: line.trimEnd(),
+        });
+      }
+      continue;
+    }
+
+    // Plain lyric line
+    sec.lines.push({
+      id: uid('ln'),
+      type: 'lyrics-only',
+      lyrics: line.trimEnd(),
+    });
+  }
+
+  // Trim trailing empty lines in each section
+  for (const sec of sections) {
+    while (sec.lines.length > 0 && sec.lines[sec.lines.length - 1].type === 'empty') {
+      sec.lines.pop();
+    }
+  }
+
+  const nonEmptySections = sections.filter((s) => s.lines.length > 0 || sections.length === 1);
+
+  if (!originalKey && firstDetectedChord) {
+    // Extract simple key from first chord (e.g. G, Em, Am)
+    const km = firstDetectedChord.match(/^([A-GH][#b]?m?)/);
+    if (km) originalKey = km[1];
+  }
+
+  return {
+    title: title || fallbackTitle,
+    artist: artist || 'Unbekannt',
+    originalKey: originalKey || 'G',
+    capo,
+    bpm,
+    notes: noteParts.join(' • '),
+    sections: nonEmptySections,
+    chordCount,
+  };
+}
+
+/**
+ * Re-serializes a Song's sections back into editable Ultimate-Guitar-style text.
+ */
+export function serializeSectionsToText(sections: SongSection[]): string {
+  const out: string[] = [];
+
+  for (const sec of sections) {
+    out.push(`[${sec.name}]`);
+    for (const line of sec.lines) {
+      if (line.type === 'empty') {
+        out.push('');
+      } else if (line.type === 'tab') {
+        out.push(line.text);
+      } else if (line.type === 'lyrics-only') {
+        out.push(line.lyrics);
+      } else if (line.type === 'chords-only') {
+        out.push(buildAlignedChordString(line.chords));
+      } else if (line.type === 'chords-lyrics') {
+        out.push(buildAlignedChordString(line.chords));
+        out.push(line.lyrics);
+      }
+    }
+    out.push('');
+  }
+
+  return out.join('\n').trim();
+}
+
+export function buildAlignedChordString(chords: ChordPosition[]): string {
+  let str = '';
+  for (const c of chords) {
+    const targetPos = Math.max(c.index, str.length === 0 ? 0 : str.length + 1);
+    if (targetPos > str.length) {
+      str += ' '.repeat(targetPos - str.length);
+    }
+    str += c.chord;
+  }
+  return str;
+}
+
+export function createSongFromParsed(
+  parsed: ParsedSongResult,
+  rawSource: string,
+  overrides?: Partial<Song>
+): Song {
+  const now = Date.now();
+  // Estimate duration roughly from line count (~3.5s per line, clamped 90..360s)
+  const totalLines = parsed.sections.reduce(
+    (acc, sec) => acc + sec.lines.filter((l) => l.type !== 'empty').length,
+    0
+  );
+  const estimatedDuration = Math.min(360, Math.max(90, Math.round(totalLines * 3.8)));
+
+  const capoVal = overrides?.capo ?? parsed.capo;
+  const origCapo = overrides?.originalCapo ?? capoVal;
+
+  return {
+    id: uid('song'),
+    title: parsed.title,
+    artist: parsed.artist,
+    originalKey: parsed.originalKey,
+    transpose: 0,
+    capo: capoVal,
+    originalCapo: origCapo,
+    useFlats: parsed.originalKey.includes('b'),
+    bpm: parsed.bpm,
+    durationSeconds: estimatedDuration,
+    scrollSpeedMultiplier: 1.0,
+    startDelaySeconds: 4,
+    notes: parsed.notes,
+    sections: parsed.sections,
+    rawSource,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}

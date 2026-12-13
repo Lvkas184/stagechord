@@ -1,0 +1,1684 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Play,
+  Pause,
+  RotateCcw,
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal,
+  Maximize2,
+  Minimize2,
+  Pencil,
+  Tag,
+  Sun,
+  Moon,
+  Columns2,
+  Rows3,
+  Menu,
+  Minus,
+  Plus,
+  Timer,
+  Eye,
+  Music2,
+  Activity,
+  Check,
+  X,
+  ListMusic,
+  ChevronUp,
+  ChevronDown,
+} from 'lucide-react';
+import {
+  Cue,
+  CueColor,
+  DisplaySettings,
+  Setlist,
+  Song,
+  SongLine,
+  SongSection,
+} from '../types/song';
+import {
+  formatDuration,
+  getBandKey,
+  getGuitarShapeKey,
+  getPlayedChord,
+} from '../utils/chords';
+import { computeScrollPxPerSecond } from '../utils/autoscroll';
+import { useWakeLock } from '../hooks/useWakeLock';
+import { CueEditorModal } from './CueEditorModal';
+import { SongEditorModal } from './SongEditorModal';
+
+interface StageViewProps {
+  song: Song;
+  activeSetlist: Setlist | null;
+  allSongs: Song[];
+  display: DisplaySettings;
+  stageMode: boolean;
+  onToggleStageMode: () => void;
+  onOpenSidebar: () => void;
+  onGoHome: () => void;
+  onUpdateDisplay: (updater: (prev: DisplaySettings) => DisplaySettings) => void;
+  onUpdateSong: (songId: string, updater: (song: Song) => Song) => void;
+  onUpdateSetlist: (setlistId: string, updater: (sl: Setlist) => Setlist) => void;
+  onSelectSong: (songId: string, setlistId?: string | null) => void;
+}
+
+const CUE_STYLES: Record<CueColor, { dot: string; dark: string; light: string }> = {
+  amber: {
+    dot: 'bg-[#f5a623]',
+    dark: 'text-[#f5c878] bg-[#f5a623]/12 border-[#f5a623]/30',
+    light: 'text-amber-900 bg-amber-100/90 border-amber-300',
+  },
+  red: {
+    dot: 'bg-rose-400',
+    dark: 'text-rose-200 bg-rose-500/14 border-rose-400/35',
+    light: 'text-rose-900 bg-rose-100 border-rose-300',
+  },
+  cyan: {
+    dot: 'bg-sky-400',
+    dark: 'text-sky-200 bg-sky-500/12 border-sky-400/30',
+    light: 'text-sky-900 bg-sky-100 border-sky-300',
+  },
+  purple: {
+    dot: 'bg-violet-400',
+    dark: 'text-violet-200 bg-violet-500/14 border-violet-400/30',
+    light: 'text-violet-900 bg-violet-100 border-violet-300',
+  },
+  emerald: {
+    dot: 'bg-emerald-400',
+    dark: 'text-emerald-200 bg-emerald-500/12 border-emerald-400/30',
+    light: 'text-emerald-900 bg-emerald-100 border-emerald-300',
+  },
+};
+
+function renderAlignedChordLine(
+  line: Extract<SongLine, { type: 'chords-lyrics' | 'chords-only' }>,
+  transpose: number,
+  capo: number,
+  useFlats: boolean,
+  originalCapo = 0
+): string {
+  let out = '';
+  for (const pos of line.chords) {
+    const displayed = getPlayedChord(pos.chord, transpose, capo, useFlats, originalCapo);
+    const targetCol = Math.max(pos.index, out.length === 0 ? 0 : out.length + 1);
+    if (targetCol > out.length) {
+      out += ' '.repeat(targetCol - out.length);
+    }
+    out += displayed;
+  }
+  return out;
+}
+
+export const StageView: React.FC<StageViewProps> = ({
+  song,
+  activeSetlist,
+  allSongs,
+  display,
+  stageMode,
+  onToggleStageMode,
+  onOpenSidebar,
+  onGoHome,
+  onUpdateDisplay,
+  onUpdateSong,
+  onUpdateSetlist,
+  onSelectSong,
+}) => {
+  const isDark = display.theme === 'dark';
+
+  const [openPopover, setOpenPopover] = useState<'key' | 'display' | null>(null);
+  const [showSetlistDrawer, setShowSetlistDrawer] = useState(false);
+  const [showSongEditor, setShowSongEditor] = useState(false);
+  const [cueEditMode, setCueEditMode] = useState(false);
+  const [cueModalTarget, setCueModalTarget] = useState<
+    | { kind: 'section'; sectionId: string; sectionName: string; cue?: Cue; speedMultiplier?: number }
+    | { kind: 'line'; sectionId: string; lineId: string; cue?: Cue }
+    | null
+  >(null);
+
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const scrollFloatRef = useRef<number>(0);
+  const rafRef = useRef<number | null>(null);
+  const lastFrameRef = useRef<number | null>(null);
+  const isProgrammaticScrollRef = useRef(false);
+
+  const [isScrolling, setIsScrolling] = useState(false);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [activeSectionId, setActiveSectionId] = useState<string | null>(
+    song.sections[0]?.id ?? null
+  );
+  const [activeSectionSpeed, setActiveSectionSpeed] = useState<number>(1.0);
+
+  // Rehearsal Section Calibration ("Proben-Kalibrierung")
+  const [calibrating, setCalibrating] = useState(false);
+  const [calSectionIndex, setCalSectionIndex] = useState(0);
+  const [calSectionStartMs, setCalSectionStartMs] = useState<number | null>(null);
+  const [calElapsedSec, setCalElapsedSec] = useState(0);
+  const [calTimings, setCalTimings] = useState<Record<string, number>>({});
+  const [calSavedNotice, setCalSavedNotice] = useState<string | null>(null);
+
+  const isSongCalibrated = useMemo(
+    () => song.sections.some((s) => Boolean(s.calibratedSeconds && s.calibratedSeconds > 0)),
+    [song.sections]
+  );
+
+  const wakeLocked = useWakeLock(stageMode || isScrolling || countdown !== null || calibrating);
+
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', isDark ? '#0d0c0b' : '#f7f4ee');
+    }
+  }, [isDark]);
+
+  useEffect(() => {
+    setIsScrolling(false);
+    setCountdown(null);
+    setCalibrating(false);
+    setCalSectionStartMs(null);
+    setCalElapsedSec(0);
+    setCalTimings({});
+    setScrollProgress(0);
+    setActiveSectionId(song.sections[0]?.id ?? null);
+    setActiveSectionSpeed(song.sections[0]?.speedMultiplier ?? 1.0);
+    scrollFloatRef.current = 0;
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [song.id]);
+
+  // Live stopwatch while calibrating during rehearsal
+  useEffect(() => {
+    if (!calibrating || calSectionStartMs === null) return;
+    const interval = window.setInterval(() => {
+      setCalElapsedSec((Date.now() - calSectionStartMs) / 1000);
+    }, 100);
+    return () => window.clearInterval(interval);
+  }, [calibrating, calSectionStartMs]);
+
+  useEffect(() => {
+    if (countdown === null) return;
+    if (countdown <= 0) {
+      setCountdown(null);
+      setIsScrolling(true);
+      return;
+    }
+    const t = window.setTimeout(() => {
+      setCountdown((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [countdown]);
+
+  const detectCurrentSection = useCallback(
+    (container: HTMLDivElement): SongSection | null => {
+      const containerRect = container.getBoundingClientRect();
+      const guideY = containerRect.top + containerRect.height * 0.28;
+      let current: SongSection | null = song.sections[0] ?? null;
+
+      for (const sec of song.sections) {
+        const el = sectionRefs.current[sec.id];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= guideY) {
+          current = sec;
+        } else {
+          break;
+        }
+      }
+      return current;
+    },
+    [song.sections]
+  );
+
+  useEffect(() => {
+    if (!isScrolling) {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+      lastFrameRef.current = null;
+      return;
+    }
+
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    scrollFloatRef.current = container.scrollTop;
+    lastFrameRef.current = performance.now();
+
+    const step = (now: number) => {
+      const el = scrollContainerRef.current;
+      if (!el) return;
+
+      const dt = Math.min(0.1, (now - (lastFrameRef.current ?? now)) / 1000);
+      lastFrameRef.current = now;
+
+      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+      if (maxScroll <= 0 || el.scrollTop >= maxScroll - 1) {
+        setIsScrolling(false);
+        setScrollProgress(1);
+        return;
+      }
+
+      const currentSec = detectCurrentSection(el);
+      const secMult = currentSec?.speedMultiplier ?? 1.0;
+      if (currentSec && currentSec.id !== activeSectionId) {
+        setActiveSectionId(currentSec.id);
+      }
+      setActiveSectionSpeed(secMult);
+
+      const secEl = currentSec ? sectionRefs.current[currentSec.id] : null;
+      const effectivePxPerSec = computeScrollPxPerSecond({
+        maxScroll,
+        songDurationSeconds: song.durationSeconds,
+        songSpeedMultiplier: song.scrollSpeedMultiplier,
+        currentSection: currentSec,
+        currentSectionHeightPx: secEl?.offsetHeight ?? 0,
+        sectionGapPx: 36,
+      });
+
+      scrollFloatRef.current = Math.min(maxScroll, scrollFloatRef.current + effectivePxPerSec * dt);
+      isProgrammaticScrollRef.current = true;
+      el.scrollTop = scrollFloatRef.current;
+      setScrollProgress(maxScroll > 0 ? scrollFloatRef.current / maxScroll : 0);
+
+      rafRef.current = requestAnimationFrame(step);
+    };
+
+    rafRef.current = requestAnimationFrame(step);
+
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    };
+  }, [isScrolling, song.durationSeconds, song.scrollSpeedMultiplier, detectCurrentSection, activeSectionId]);
+
+  const handleManualScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    if (isProgrammaticScrollRef.current) {
+      isProgrammaticScrollRef.current = false;
+      return;
+    }
+    scrollFloatRef.current = el.scrollTop;
+    const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight);
+    setScrollProgress(Math.min(1, Math.max(0, el.scrollTop / maxScroll)));
+    const sec = detectCurrentSection(el);
+    if (sec) {
+      setActiveSectionId(sec.id);
+      setActiveSectionSpeed(sec.speedMultiplier ?? 1.0);
+    }
+  };
+
+  const toggleAutoScroll = useCallback(() => {
+    setOpenPopover(null);
+    if (countdown !== null) {
+      setCountdown(null);
+      return;
+    }
+    if (isScrolling) {
+      setIsScrolling(false);
+      return;
+    }
+    if (song.startDelaySeconds > 0) {
+      setCountdown(song.startDelaySeconds);
+    } else {
+      setIsScrolling(true);
+    }
+  }, [countdown, isScrolling, song.startDelaySeconds]);
+
+  const startCalibration = () => {
+    if (song.sections.length === 0) return;
+    setIsScrolling(false);
+    setCountdown(null);
+    setOpenPopover(null);
+    setCalibrating(true);
+    setCalSectionIndex(0);
+    setCalTimings({});
+    setCalElapsedSec(0);
+    setCalSectionStartMs(Date.now());
+    jumpToSection(song.sections[0].id);
+  };
+
+  const advanceCalibration = useCallback(() => {
+    if (!calibrating || calSectionStartMs === null) return;
+    const currentSec = song.sections[calSectionIndex];
+    if (!currentSec) return;
+
+    const elapsed = Math.max(2, Math.round((Date.now() - calSectionStartMs) / 100) / 10);
+    const updatedTimings = { ...calTimings, [currentSec.id]: elapsed };
+    const nextIdx = calSectionIndex + 1;
+
+    if (nextIdx < song.sections.length) {
+      setCalTimings(updatedTimings);
+      setCalSectionIndex(nextIdx);
+      setCalSectionStartMs(Date.now());
+      setCalElapsedSec(0);
+      jumpToSection(song.sections[nextIdx].id);
+    } else {
+      // Finished calibrating all sections — save exact section durations + total song duration!
+      const totalSec = Math.round(
+        Object.values(updatedTimings).reduce((acc, v) => acc + v, 0)
+      );
+      onUpdateSong(song.id, (s) => ({
+        ...s,
+        durationSeconds: Math.max(30, totalSec),
+        scrollSpeedMultiplier: 1.0,
+        sections: s.sections.map((sec) => ({
+          ...sec,
+          calibratedSeconds: updatedTimings[sec.id] ?? sec.calibratedSeconds,
+        })),
+      }));
+      setCalibrating(false);
+      setCalSectionStartMs(null);
+      setCalSavedNotice(`Kalibriert (${formatDuration(totalSec)})`);
+      window.setTimeout(() => setCalSavedNotice(null), 4000);
+    }
+  }, [calibrating, calSectionStartMs, song.sections, calSectionIndex, calTimings, onUpdateSong, song.id]);
+
+  const cancelCalibration = () => {
+    setCalibrating(false);
+    setCalSectionStartMs(null);
+    setCalElapsedSec(0);
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (showSongEditor || cueModalTarget) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (calibrating && (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowRight')) {
+        e.preventDefault();
+        advanceCalibration();
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        toggleAutoScroll();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [toggleAutoScroll, showSongEditor, cueModalTarget, calibrating, advanceCalibration]);
+
+  const scrollToTop = () => {
+    setIsScrolling(false);
+    setCountdown(null);
+    scrollFloatRef.current = 0;
+    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    setScrollProgress(0);
+  };
+
+  const jumpToSection = (sectionId: string) => {
+    const container = scrollContainerRef.current;
+    const targetEl = sectionRefs.current[sectionId];
+    if (!container || !targetEl) return;
+    const offset = Math.max(0, targetEl.offsetTop - 96);
+    scrollFloatRef.current = offset;
+    container.scrollTo({ top: offset, behavior: 'smooth' });
+    setActiveSectionId(sectionId);
+  };
+
+  const setlistNav = useMemo(() => {
+    if (!activeSetlist) return null;
+    const idx = activeSetlist.songIds.indexOf(song.id);
+    if (idx === -1) return null;
+    const prevId = idx > 0 ? activeSetlist.songIds[idx - 1] : null;
+    const nextId = idx < activeSetlist.songIds.length - 1 ? activeSetlist.songIds[idx + 1] : null;
+    const nextSong = nextId ? allSongs.find((s) => s.id === nextId) ?? null : null;
+    return {
+      index: idx,
+      total: activeSetlist.songIds.length,
+      prevId,
+      nextId,
+      nextSong,
+    };
+  }, [activeSetlist, song.id, allSongs]);
+
+  const bandKey = getBandKey(song.originalKey, song.transpose, song.useFlats);
+  const guitarShapeKey = getGuitarShapeKey(song.originalKey, song.transpose, song.capo, song.useFlats);
+
+  const adjustSpeed = (delta: number) => {
+    onUpdateSong(song.id, (s) => ({
+      ...s,
+      scrollSpeedMultiplier: Number(
+        Math.min(2.5, Math.max(0.4, s.scrollSpeedMultiplier + delta)).toFixed(2)
+      ),
+    }));
+  };
+
+  const handleSaveCue = (cue: Cue | undefined, speedMultiplier?: number) => {
+    if (!cueModalTarget) return;
+    if (cueModalTarget.kind === 'section') {
+      onUpdateSong(song.id, (s) => ({
+        ...s,
+        sections: s.sections.map((sec) =>
+          sec.id === cueModalTarget.sectionId ? { ...sec, cue, speedMultiplier } : sec
+        ),
+      }));
+    } else {
+      onUpdateSong(song.id, (s) => ({
+        ...s,
+        sections: s.sections.map((sec) =>
+          sec.id === cueModalTarget.sectionId
+            ? {
+                ...sec,
+                lines: sec.lines.map((ln) =>
+                  ln.id === cueModalTarget.lineId &&
+                  (ln.type === 'chords-lyrics' ||
+                    ln.type === 'chords-only' ||
+                    ln.type === 'lyrics-only')
+                    ? { ...ln, cue }
+                    : ln
+                ),
+              }
+            : sec
+        ),
+      }));
+    }
+  };
+
+  const renderCuePill = (cue: Cue, onClick: () => void) => {
+    const style = CUE_STYLES[cue.color];
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+        className={`inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full border text-xs font-medium transition hover:brightness-110 ${
+          isDark ? style.dark : style.light
+        }`}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dot}`} />
+        {cue.text}
+      </button>
+    );
+  };
+
+  const effectiveDuration = Math.round(song.durationSeconds / song.scrollSpeedMultiplier);
+
+  return (
+    <div
+      className={`relative h-full w-full flex flex-col transition-colors duration-200 ${
+        isDark ? 'bg-[#0d0c0b] text-[#f5f0e8]' : 'bg-[#f7f4ee] text-[#1c1916]'
+      }`}
+    >
+      {/* Quiet, Instrument-Grade Stage Header */}
+      <header
+        style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+        className={`shrink-0 z-20 border-b backdrop-blur-xl transition-colors ${
+          isDark
+            ? 'bg-[#0d0c0b]/88 border-white/[0.07]'
+            : 'bg-[#f7f4ee]/90 border-black/[0.08]'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-7 py-3">
+          {/* Left: Menu / Home + Song Identity */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            {!stageMode && (
+              <>
+                <button
+                  onClick={onOpenSidebar}
+                  className={`lg:hidden p-2 -ml-2 rounded-xl transition ${
+                    isDark ? 'text-[#c9c0b4] hover:bg-white/[0.06]' : 'text-stone-700 hover:bg-black/5'
+                  }`}
+                  title="Bibliothek öffnen"
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onGoHome}
+                  className={`hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium transition ${
+                    isDark
+                      ? 'text-[#8e8579] hover:text-[#f5f0e8] hover:bg-white/[0.06]'
+                      : 'text-stone-600 hover:text-stone-950 hover:bg-black/5'
+                  }`}
+                  title="Zurück zur Übersicht"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  Übersicht
+                </button>
+              </>
+            )}
+
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-2.5">
+                <h2 className="text-lg sm:text-[21px] font-semibold tracking-tight truncate">
+                  {song.title}
+                </h2>
+                {setlistNav && activeSetlist && (
+                  <button
+                    type="button"
+                    onClick={() => setShowSetlistDrawer(true)}
+                    title="Aktuelle Gig-Setlist öffnen & in der Probe umordnen"
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold transition ${
+                      isDark
+                        ? 'bg-[#f5a623]/15 text-[#f5a623] hover:bg-[#f5a623]/25'
+                        : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                    }`}
+                  >
+                    <ListMusic className="w-3 h-3" />
+                    {setlistNav.index + 1} / {setlistNav.total}
+                  </button>
+                )}
+              </div>
+              <div
+                className={`text-xs truncate flex items-center gap-3 mt-0.5 ${
+                  isDark ? 'text-[#8e8579]' : 'text-stone-500'
+                }`}
+              >
+                <span>{song.artist}</span>
+                <span>{song.bpm} BPM</span>
+                {wakeLocked && (
+                  <span className="text-emerald-400/90 font-medium">Display wach</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Focused Stage Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {setlistNav && (
+              <div
+                className={`flex items-center rounded-full border overflow-hidden ${
+                  isDark ? 'border-white/[0.09] bg-white/[0.04]' : 'border-black/10 bg-black/[0.04]'
+                }`}
+              >
+                <button
+                  type="button"
+                  disabled={!setlistNav.prevId}
+                  onClick={() =>
+                    setlistNav.prevId && onSelectSong(setlistNav.prevId, activeSetlist?.id)
+                  }
+                  className="p-2 disabled:opacity-25 hover:bg-white/[0.06] transition"
+                  title="Vorheriger Song"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!setlistNav.nextId}
+                  onClick={() =>
+                    setlistNav.nextId && onSelectSong(setlistNav.nextId, activeSetlist?.id)
+                  }
+                  className="p-2 disabled:opacity-25 hover:bg-white/[0.06] transition"
+                  title="Nächster Song"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Key & Capo Segmented Pill */}
+            <button
+              type="button"
+              onClick={() => setOpenPopover(openPopover === 'key' ? null : 'key')}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs sm:text-[13px] font-semibold transition ${
+                openPopover === 'key'
+                  ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623]'
+                  : isDark
+                  ? 'bg-white/[0.05] border-white/[0.1] text-[#f5f0e8] hover:border-[#f5a623]/50'
+                  : 'bg-white border-black/10 text-stone-900 hover:border-amber-500'
+              }`}
+            >
+              <span className={openPopover === 'key' ? 'text-[#0d0c0b]' : 'text-[#f5a623]'}>
+                {bandKey}
+              </span>
+              {song.capo > 0 && (
+                <span
+                  className={`text-[11px] font-medium pl-2 border-l ${
+                    openPopover === 'key'
+                      ? 'border-black/20 text-[#0d0c0b]'
+                      : isDark
+                      ? 'border-white/15 text-sky-300'
+                      : 'border-black/15 text-sky-700'
+                  }`}
+                >
+                  Capo {song.capo} ({guitarShapeKey})
+                </span>
+              )}
+            </button>
+
+            {/* Cues Mode Toggle */}
+            <button
+              type="button"
+              onClick={() => setCueEditMode((v) => !v)}
+              title="Band-Cues & Sektions-Tempo"
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-medium transition ${
+                cueEditMode
+                  ? 'bg-violet-500 text-white border-violet-400'
+                  : isDark
+                  ? 'bg-white/[0.04] border-white/[0.08] text-[#c9c0b4] hover:text-[#f5f0e8]'
+                  : 'bg-white border-black/10 text-stone-700 hover:bg-stone-100'
+              }`}
+            >
+              <Tag className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Cues</span>
+            </button>
+
+            {/* Display Settings */}
+            <button
+              type="button"
+              onClick={() => setOpenPopover(openPopover === 'display' ? null : 'display')}
+              title="Ansicht & Schriftgröße"
+              className={`p-2 rounded-full border transition ${
+                openPopover === 'display'
+                  ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623]'
+                  : isDark
+                  ? 'bg-white/[0.04] border-white/[0.08] text-[#c9c0b4] hover:text-[#f5f0e8]'
+                  : 'bg-white border-black/10 text-stone-700 hover:bg-stone-100'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+            </button>
+
+            {!stageMode && (
+              <button
+                type="button"
+                onClick={() => setShowSongEditor(true)}
+                title="Songtext bearbeiten"
+                className={`p-2 rounded-full border transition ${
+                  isDark
+                    ? 'bg-white/[0.04] border-white/[0.08] text-[#c9c0b4] hover:text-[#f5f0e8]'
+                    : 'bg-white border-black/10 text-stone-700 hover:bg-stone-100'
+                }`}
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+            )}
+
+            {/* Stage Mode */}
+            <button
+              type="button"
+              onClick={onToggleStageMode}
+              title={stageMode ? 'Bühnenmodus beenden' : 'Bühnenmodus'}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-semibold transition ${
+                stageMode
+                  ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623]'
+                  : isDark
+                  ? 'bg-white/[0.04] border-white/[0.08] text-[#f5f0e8] hover:border-white/20'
+                  : 'bg-white border-black/10 text-stone-800 hover:bg-stone-100'
+              }`}
+            >
+              {stageMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{stageMode ? 'Fertig' : 'Bühne'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Minimalist Section Jump Rail */}
+        {song.sections.length > 1 && (
+          <div className="flex items-center gap-5 px-4 sm:px-7 overflow-x-auto no-scrollbar">
+            {song.sections.map((sec) => {
+              const active = sec.id === activeSectionId;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => jumpToSection(sec.id)}
+                  className={`relative shrink-0 pb-2.5 pt-0.5 text-xs font-medium transition ${
+                    active
+                      ? isDark
+                        ? 'text-[#f5a623]'
+                        : 'text-amber-700'
+                      : isDark
+                      ? 'text-[#787066] hover:text-[#d5cdc2]'
+                      : 'text-stone-500 hover:text-stone-900'
+                  }`}
+                >
+                  {sec.name}
+                  {sec.speedMultiplier && (
+                    <span className="ml-1 opacity-75 font-sheet text-[10px]">
+                      {sec.speedMultiplier}x
+                    </span>
+                  )}
+                  {active && (
+                    <span className="absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-[#f5a623]" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Key & Capo Popover */}
+        {openPopover === 'key' && (
+          <div
+            className={`popover-enter absolute right-4 sm:right-7 top-[64px] z-30 w-[330px] max-w-[calc(100vw-32px)] rounded-2xl border p-4 shadow-2xl space-y-4 backdrop-blur-2xl ${
+              isDark
+                ? 'bg-[#1a1714]/96 border-white/[0.12] text-[#f5f0e8]'
+                : 'bg-white/96 border-black/10 text-stone-900'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[#8e8579]">Tonart & Kapodaster</span>
+              {(song.transpose !== 0 || song.capo !== (song.originalCapo ?? 0)) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSong(song.id, (s) => ({
+                      ...s,
+                      transpose: 0,
+                      capo: s.originalCapo ?? 0,
+                    }))
+                  }
+                  className="text-xs text-[#f5a623] hover:underline"
+                >
+                  Zurücksetzen
+                </button>
+              )}
+            </div>
+
+            <div
+              className={`rounded-xl p-3 flex items-center justify-between ${
+                isDark ? 'bg-white/[0.04]' : 'bg-stone-100'
+              }`}
+            >
+              <div>
+                <div className="text-[11px] text-[#8e8579]">Band klingt in</div>
+                <div className="text-xl font-bold font-sheet text-[#f5a623]">{bandKey}</div>
+              </div>
+              <div className="text-right">
+                <div className="text-[11px] text-[#8e8579]">
+                  {song.capo > 0 ? `Du greifst (Capo ${song.capo})` : 'Du greifst'}
+                </div>
+                <div className="text-xl font-bold font-sheet text-sky-400">{guitarShapeKey}</div>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5 text-xs">
+                <span className="text-[#8e8579]">Transponieren</span>
+                <span className="font-sheet font-semibold text-[#f5a623]">
+                  {song.transpose > 0 ? `+${song.transpose}` : song.transpose}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSong(song.id, (s) => ({
+                      ...s,
+                      transpose: Math.max(-11, s.transpose - 1),
+                    }))
+                  }
+                  className={`py-2 rounded-xl font-semibold text-sm border transition ${
+                    isDark
+                      ? 'bg-white/[0.04] border-white/[0.08] hover:border-[#f5a623]/50'
+                      : 'bg-stone-100 border-stone-200'
+                  }`}
+                >
+                  − 1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSong(song.id, (s) => ({ ...s, useFlats: !s.useFlats }))}
+                  className={`py-2 rounded-xl font-medium text-xs border transition ${
+                    isDark
+                      ? 'bg-white/[0.04] border-white/[0.08] hover:border-[#f5a623]/50'
+                      : 'bg-stone-100 border-stone-200'
+                  }`}
+                >
+                  {song.useFlats ? '♭ (Bb)' : '♯ (F#)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSong(song.id, (s) => ({
+                      ...s,
+                      transpose: Math.min(11, s.transpose + 1),
+                    }))
+                  }
+                  className={`py-2 rounded-xl font-semibold text-sm border transition ${
+                    isDark
+                      ? 'bg-white/[0.04] border-white/[0.08] hover:border-[#f5a623]/50'
+                      : 'bg-stone-100 border-stone-200'
+                  }`}
+                >
+                  + 1
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5 text-xs">
+                <span className="text-[#8e8579]">Kapodaster</span>
+                <span className="font-sheet font-semibold text-sky-400">
+                  {song.capo === 0 ? 'Ohne' : `Bund ${song.capo}`}
+                </span>
+              </div>
+              <div className="grid grid-cols-6 gap-1.5">
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((fret) => (
+                  <button
+                    key={fret}
+                    type="button"
+                    onClick={() => onUpdateSong(song.id, (s) => ({ ...s, capo: fret }))}
+                    className={`py-2 rounded-lg text-xs font-semibold transition ${
+                      song.capo === fret
+                        ? 'bg-sky-400 text-[#0d0c0b]'
+                        : isDark
+                        ? 'bg-white/[0.05] text-[#c9c0b4] hover:bg-white/[0.1]'
+                        : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                    }`}
+                  >
+                    {fret}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Display Popover */}
+        {openPopover === 'display' && (
+          <div
+            className={`popover-enter absolute right-4 sm:right-7 top-[64px] z-30 w-[290px] max-w-[calc(100vw-32px)] rounded-2xl border p-4 shadow-2xl space-y-4 backdrop-blur-2xl ${
+              isDark
+                ? 'bg-[#1a1714]/96 border-white/[0.12] text-[#f5f0e8]'
+                : 'bg-white/96 border-black/10 text-stone-900'
+            }`}
+          >
+            <div className="text-xs font-semibold text-[#8e8579]">Darstellung</div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5 text-xs">
+                <span className="text-[#8e8579]">Schriftgröße</span>
+                <span className="font-sheet font-semibold text-[#f5a623]">{display.fontSize}px</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateDisplay((d) => ({ ...d, fontSize: Math.max(13, d.fontSize - 1) }))
+                  }
+                  className={`flex-1 py-2 rounded-xl border text-sm font-semibold ${
+                    isDark ? 'bg-white/[0.04] border-white/[0.08]' : 'bg-stone-100 border-stone-200'
+                  }`}
+                >
+                  A−
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateDisplay((d) => ({ ...d, fontSize: Math.min(30, d.fontSize + 1) }))
+                  }
+                  className={`flex-1 py-2 rounded-xl border text-sm font-semibold ${
+                    isDark ? 'bg-white/[0.04] border-white/[0.08]' : 'bg-stone-100 border-stone-200'
+                  }`}
+                >
+                  A+
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onUpdateDisplay((d) => ({ ...d, columns: 1 }))}
+                className={`flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-medium ${
+                  display.columns === 1
+                    ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623] font-semibold'
+                    : isDark
+                    ? 'bg-white/[0.04] border-white/[0.08] text-[#c9c0b4]'
+                    : 'bg-stone-100 border-stone-200 text-stone-700'
+                }`}
+              >
+                <Rows3 className="w-3.5 h-3.5" />1 Spalte
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateDisplay((d) => ({ ...d, columns: 2 }))}
+                className={`flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-medium ${
+                  display.columns === 2
+                    ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623] font-semibold'
+                    : isDark
+                    ? 'bg-white/[0.04] border-white/[0.08] text-[#c9c0b4]'
+                    : 'bg-stone-100 border-stone-200 text-stone-700'
+                }`}
+              >
+                <Columns2 className="w-3.5 h-3.5" />2 Spalten
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onUpdateDisplay((d) => ({ ...d, theme: 'dark' }))}
+                className={`flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-medium ${
+                  isDark
+                    ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623] font-semibold'
+                    : 'bg-stone-100 border-stone-200 text-stone-700'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" />
+                Bühne Dunkel
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateDisplay((d) => ({ ...d, theme: 'light' }))}
+                className={`flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-medium ${
+                  !isDark
+                    ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623] font-semibold'
+                    : 'bg-white/[0.04] border-white/[0.08] text-[#c9c0b4]'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                Outdoor Hell
+              </button>
+            </div>
+
+            <div className="space-y-2.5 pt-2 border-t border-white/[0.08]">
+              <label className="flex items-center justify-between text-xs cursor-pointer">
+                <span className="flex items-center gap-2 text-[#8e8579]">
+                  <Eye className="w-3.5 h-3.5" />
+                  Leselinie beim Scrollen
+                </span>
+                <input
+                  type="checkbox"
+                  checked={display.showReadingGuide}
+                  onChange={(e) =>
+                    onUpdateDisplay((d) => ({ ...d, showReadingGuide: e.target.checked }))
+                  }
+                  className="accent-[#f5a623] w-4 h-4"
+                />
+              </label>
+              <label className="flex items-center justify-between text-xs cursor-pointer">
+                <span className="flex items-center gap-2 text-[#8e8579]">
+                  <Music2 className="w-3.5 h-3.5" />
+                  Akkorde anzeigen
+                </span>
+                <input
+                  type="checkbox"
+                  checked={display.showChords}
+                  onChange={(e) =>
+                    onUpdateDisplay((d) => ({ ...d, showChords: e.target.checked }))
+                  }
+                  className="accent-[#f5a623] w-4 h-4"
+                />
+              </label>
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* Subtle Reading Guide Line (upper 28% of sheet area) */}
+      {display.showReadingGuide && (isScrolling || countdown !== null) && (
+        <div
+          className="pointer-events-none absolute left-0 right-0 z-10"
+          style={{ top: '32%' }}
+        >
+          <div className="h-[1.5px] w-full bg-gradient-to-r from-[#f5a623]/75 via-[#f5a623]/20 to-transparent" />
+          <div className="w-2 h-2 -mt-[5px] ml-2 rounded-full bg-[#f5a623] shadow-[0_0_10px_rgba(245,166,35,0.9)]" />
+        </div>
+      )}
+
+      {/* Hands-Free Count-in Overlay */}
+      {countdown !== null && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
+          <div className="pointer-events-auto flex flex-col items-center gap-2 px-11 py-8 rounded-3xl bg-[#161412]/92 border border-[#f5a623]/35 shadow-2xl backdrop-blur-2xl">
+            <span className="text-xs font-medium text-[#f5a623]">Hände an die Gitarre</span>
+            <div className="text-7xl font-bold font-sheet text-[#f5f0e8] leading-none">
+              {countdown}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCountdown(null);
+                setIsScrolling(true);
+              }}
+              className="mt-2 px-4 py-1.5 rounded-full bg-white/[0.08] text-[#f5f0e8] text-xs font-medium hover:bg-white/[0.14] transition"
+            >
+              Sofort starten
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Sheet Canvas */}
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleManualScroll}
+        onClick={() => {
+          if (openPopover) {
+            setOpenPopover(null);
+            return;
+          }
+          if (window.getSelection()?.toString()) return;
+          if (!cueEditMode) {
+            toggleAutoScroll();
+          }
+        }}
+        className="flex-1 overflow-y-auto sheet-scroll px-5 sm:px-10 lg:px-14 pt-6 pb-44"
+      >
+        <div className="mx-auto max-w-4xl">
+          {/* Editorial Studio Margin Note (No Box Clutter) */}
+          {song.notes && (
+            <div
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowSongEditor(true);
+              }}
+              className={`mb-8 pl-4 py-1 border-l-2 border-[#f5a623] text-sm cursor-pointer transition ${
+                isDark
+                  ? 'text-[#cfc6b8] hover:text-[#f5f0e8]'
+                  : 'text-stone-700 hover:text-stone-950'
+              }`}
+            >
+              {song.notes}
+            </div>
+          )}
+
+          {cueEditMode && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mb-6 rounded-xl bg-violet-500/12 border border-violet-400/30 px-4 py-2.5 text-xs text-violet-200 flex items-center justify-between gap-2"
+            >
+              <span>
+                Tippe auf eine Sektion oder Zeile, um Cues (z. B. „Drum Fill“, „STOPP!“) oder Sektions-Tempo einzustellen.
+              </span>
+              <button
+                type="button"
+                onClick={() => setCueEditMode(false)}
+                className="px-3 py-1 rounded-full bg-violet-500 text-white font-semibold shrink-0"
+              >
+                Fertig
+              </button>
+            </div>
+          )}
+
+          {/* Song Sections */}
+          <div
+            className={
+              display.columns === 2
+                ? 'grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-9 items-start'
+                : 'space-y-9'
+            }
+          >
+            {song.sections.map((section) => (
+              <section
+                key={section.id}
+                ref={(el) => {
+                  sectionRefs.current[section.id] = el as HTMLDivElement | null;
+                }}
+                className={`transition ${
+                  cueEditMode
+                    ? isDark
+                      ? 'p-4 -mx-4 rounded-2xl bg-white/[0.025] border border-dashed border-violet-400/35'
+                      : 'p-4 -mx-4 rounded-2xl bg-violet-50/60 border border-dashed border-violet-300'
+                    : ''
+                }`}
+              >
+                {/* Clean Editorial Section Header */}
+                <div className="flex flex-wrap items-center gap-2.5 mb-3.5">
+                  <span
+                    className={`text-xs font-semibold tracking-wide ${
+                      isDark ? 'text-[#8e8579]' : 'text-stone-500'
+                    }`}
+                  >
+                    {section.name}
+                  </span>
+
+                  {section.calibratedSeconds && (
+                    <span
+                      title="Im Proberaum kalibrierte Sektionsdauer"
+                      className={`text-[11px] font-sheet font-medium ${
+                        isDark ? 'text-emerald-400/85' : 'text-emerald-700'
+                      }`}
+                    >
+                      {Math.round(section.calibratedSeconds)}s
+                    </span>
+                  )}
+
+                  {section.speedMultiplier && (
+                    <span
+                      className={`text-[11px] font-sheet font-medium ${
+                        isDark ? 'text-[#f5a623]/80' : 'text-amber-700'
+                      }`}
+                    >
+                      {section.speedMultiplier.toFixed(2)}x
+                    </span>
+                  )}
+
+                  {section.cue &&
+                    renderCuePill(section.cue, () =>
+                      setCueModalTarget({
+                        kind: 'section',
+                        sectionId: section.id,
+                        sectionName: section.name,
+                        cue: section.cue,
+                        speedMultiplier: section.speedMultiplier,
+                      })
+                    )}
+
+                  {cueEditMode && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCueModalTarget({
+                          kind: 'section',
+                          sectionId: section.id,
+                          sectionName: section.name,
+                          cue: section.cue,
+                          speedMultiplier: section.speedMultiplier,
+                        });
+                      }}
+                      className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-violet-500/20 text-violet-300 hover:bg-violet-500/30 transition"
+                    >
+                      {section.cue ? 'Ändern' : '+ Cue / Tempo'}
+                    </button>
+                  )}
+
+                  <div
+                    className={`flex-1 h-px min-w-[24px] ${
+                      isDark ? 'bg-white/[0.06]' : 'bg-black/[0.07]'
+                    }`}
+                  />
+                </div>
+
+                {/* Aligned Chords & Lyrics */}
+                <div
+                  className="font-sheet space-y-2.5"
+                  style={{ fontSize: `${display.fontSize}px`, lineHeight: 1.45 }}
+                >
+                  {section.lines.map((line) => {
+                    if (line.type === 'empty') {
+                      return <div key={line.id} className="h-3" />;
+                    }
+
+                    if (line.type === 'tab') {
+                      return (
+                        <pre
+                          key={line.id}
+                          className={`overflow-x-auto text-[0.76em] leading-snug ${
+                            isDark ? 'text-[#8e8579]' : 'text-stone-500'
+                          }`}
+                        >
+                          {line.text}
+                        </pre>
+                      );
+                    }
+
+                    const lineCue = line.cue;
+                    const openLineCue = () =>
+                      setCueModalTarget({
+                        kind: 'line',
+                        sectionId: section.id,
+                        lineId: line.id,
+                        cue: lineCue,
+                      });
+
+                    return (
+                      <div
+                        key={line.id}
+                        onClick={(e) => {
+                          if (cueEditMode) {
+                            e.stopPropagation();
+                            openLineCue();
+                          }
+                        }}
+                        className={`rounded-lg transition ${
+                          cueEditMode
+                            ? 'cursor-pointer px-2 py-1 -mx-2 hover:bg-violet-500/12'
+                            : ''
+                        }`}
+                      >
+                        {lineCue && <div className="mb-1">{renderCuePill(lineCue, openLineCue)}</div>}
+
+                        {line.type === 'chords-lyrics' && (
+                          <div>
+                            {display.showChords && (
+                              <pre
+                                className={`whitespace-pre-wrap font-bold tracking-tight select-none ${
+                                  isDark ? 'text-[#f5a623]' : 'text-amber-700'
+                                }`}
+                                style={{ lineHeight: 1.25 }}
+                              >
+                                {renderAlignedChordLine(
+                                  line,
+                                  song.transpose,
+                                  song.capo,
+                                  song.useFlats,
+                                  song.originalCapo ?? 0
+                                )}
+                              </pre>
+                            )}
+                            <pre
+                              className={`whitespace-pre-wrap font-normal ${
+                                isDark ? 'text-[#f5f0e8]' : 'text-[#1c1916]'
+                              }`}
+                            >
+                              {line.lyrics}
+                            </pre>
+                          </div>
+                        )}
+
+                        {line.type === 'chords-only' && display.showChords && (
+                          <pre
+                            className={`whitespace-pre-wrap font-bold tracking-wide ${
+                              isDark ? 'text-[#f5a623]' : 'text-amber-700'
+                            }`}
+                          >
+                            {renderAlignedChordLine(
+                              line,
+                              song.transpose,
+                              song.capo,
+                              song.useFlats,
+                              song.originalCapo ?? 0
+                            )}
+                          </pre>
+                        )}
+
+                        {line.type === 'lyrics-only' && (
+                          <pre
+                            className={`whitespace-pre-wrap font-normal ${
+                              isDark ? 'text-[#f5f0e8]' : 'text-[#1c1916]'
+                            }`}
+                          >
+                            {line.lyrics}
+                          </pre>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+
+          {/* Up Next in Setlist */}
+          {setlistNav?.nextSong && (
+            <div
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectSong(setlistNav.nextSong!.id, activeSetlist?.id);
+              }}
+              className={`mt-16 pt-6 border-t flex items-center justify-between gap-4 cursor-pointer group ${
+                isDark ? 'border-white/[0.08]' : 'border-black/10'
+              }`}
+            >
+              <div>
+                <div className="text-xs font-medium text-[#f5a623]">Nächster Song</div>
+                <div className="text-lg font-semibold mt-0.5 group-hover:text-[#f5a623] transition">
+                  {setlistNav.nextSong.title}
+                </div>
+                <div className="text-xs text-[#8e8579]">
+                  {setlistNav.nextSong.artist}, Tonart{' '}
+                  {getBandKey(
+                    setlistNav.nextSong.originalKey,
+                    setlistNav.nextSong.transpose,
+                    setlistNav.nextSong.useFlats
+                  )}
+                  {setlistNav.nextSong.capo > 0 ? `, Capo ${setlistNav.nextSong.capo}` : ''}
+                </div>
+              </div>
+              <div className="flex items-center gap-1 px-4 py-2 rounded-full bg-[#f5a623] text-[#0d0c0b] font-semibold text-xs shrink-0">
+                Weiter
+                <ChevronRight className="w-4 h-4" />
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Centered Inside Main Stage: Apple iPadOS Floating Transport / Calibration Capsule */}
+      <div
+        className="pointer-events-none absolute bottom-5 left-0 right-0 z-20 flex flex-col items-center gap-2 px-4"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      >
+        {calSavedNotice && (
+          <div className="pointer-events-auto flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-semibold backdrop-blur-xl">
+            <Check className="w-3.5 h-3.5" />
+            {calSavedNotice} — jede Sektion scrollt jetzt in deinem echten Tempo!
+          </div>
+        )}
+
+        {calibrating ? (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`pointer-events-auto w-full max-w-xl rounded-full border shadow-[0_16px_48px_rgba(0,0,0,0.6)] backdrop-blur-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+              isDark
+                ? 'bg-[#1a1714]/94 border-emerald-400/40 ring-1 ring-inset ring-emerald-400/15'
+                : 'bg-white/95 border-emerald-500/50'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 pl-1.5 min-w-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+              <div className="min-w-0">
+                <div className="text-[11px] text-[#8e8579] truncate">
+                  Kalibriere ({calSectionIndex + 1}/{song.sections.length})
+                </div>
+                <div className="text-sm font-semibold truncate flex items-center gap-2">
+                  <span>{song.sections[calSectionIndex]?.name}</span>
+                  <span className="font-sheet text-emerald-400">
+                    {calElapsedSec.toFixed(1)}s
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={advanceCalibration}
+                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-emerald-400 text-[#0d0c0b] font-semibold text-xs sm:text-sm hover:brightness-105 transition"
+              >
+                {calSectionIndex + 1 < song.sections.length ? (
+                  <>
+                    <span>Jetzt: {song.sections[calSectionIndex + 1].name}</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>Fertig & speichern</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={cancelCalibration}
+                title="Kalibrierung abbrechen"
+                className="p-2 rounded-full text-[#8e8579] hover:text-[#f5f0e8] hover:bg-white/[0.08] transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ) : (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={`pointer-events-auto relative w-full max-w-2xl rounded-full border shadow-[0_16px_48px_rgba(0,0,0,0.55)] backdrop-blur-2xl overflow-hidden ${
+            isDark
+              ? 'bg-[#1a1714]/88 border-white/[0.11] ring-1 ring-inset ring-white/[0.05]'
+              : 'bg-white/92 border-black/10'
+          }`}
+        >
+          {/* Subtle top hairline progress */}
+          <div className="absolute top-0 left-0 right-0 h-[2px] bg-white/[0.06]">
+            <div
+              className="h-full bg-[#f5a623] transition-[width] duration-150"
+              style={{ width: `${Math.round(scrollProgress * 100)}%` }}
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2 sm:gap-3 px-2.5 sm:px-3.5 py-2">
+            {/* Circular Play/Pause Transport + Reset */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleAutoScroll}
+                className={`flex items-center gap-2 pl-3.5 pr-4 py-2 rounded-full font-semibold text-xs sm:text-sm transition ${
+                  isScrolling || countdown !== null
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-[#f5a623] text-[#0d0c0b] hover:brightness-105'
+                }`}
+              >
+                {isScrolling || countdown !== null ? (
+                  <>
+                    <Pause className="w-4 h-4 fill-current" />
+                    <span>Pause</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-4 h-4 fill-current" />
+                    <span>Scroll</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={scrollToTop}
+                title="Zum Anfang"
+                className={`p-2 rounded-full transition ${
+                  isDark
+                    ? 'text-[#a39a8e] hover:text-[#f5f0e8] hover:bg-white/[0.07]'
+                    : 'text-stone-600 hover:bg-black/5'
+                }`}
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Live Speed Stepper & Slider */}
+            <div className="flex items-center gap-2 flex-1 max-w-[230px]">
+              <button
+                type="button"
+                onClick={() => adjustSpeed(-0.1)}
+                title="Langsamer"
+                className={`p-1.5 rounded-full transition ${
+                  isDark
+                    ? 'text-[#c9c0b4] hover:bg-white/[0.08]'
+                    : 'text-stone-700 hover:bg-black/5'
+                }`}
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+
+              <div className="flex-1 flex flex-col items-center">
+                <div className="flex items-center gap-1 text-[11px] font-sheet font-semibold mb-1">
+                  <span className="text-[#f5a623]">{song.scrollSpeedMultiplier.toFixed(2)}x</span>
+                  {Math.abs(activeSectionSpeed - 1.0) >= 0.04 && (
+                    <span className="text-[10px] text-sky-400">
+                      ({activeSectionSpeed.toFixed(2)}x)
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="range"
+                  min={0.4}
+                  max={2.2}
+                  step={0.05}
+                  value={song.scrollSpeedMultiplier}
+                  onChange={(e) =>
+                    onUpdateSong(song.id, (s) => ({
+                      ...s,
+                      scrollSpeedMultiplier: parseFloat(e.target.value),
+                    }))
+                  }
+                  className="stage-slider w-full"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => adjustSpeed(0.1)}
+                title="Schneller"
+                className={`p-1.5 rounded-full transition ${
+                  isDark
+                    ? 'text-[#c9c0b4] hover:bg-white/[0.08]'
+                    : 'text-stone-700 hover:bg-black/5'
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Count-in Delay, Calibrate & Duration */}
+            <div className="flex items-center gap-1.5 pr-1">
+              <button
+                type="button"
+                onClick={startCalibration}
+                title={
+                  isSongCalibrated
+                    ? 'Sektions-Tempo neu kalibrieren (bereits kalibriert)'
+                    : 'Proben-Kalibrierung starten: Sektions-Tempo live mitstoppen'
+                }
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium transition ${
+                  isSongCalibrated
+                    ? isDark
+                      ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                      : 'bg-emerald-100 text-emerald-800'
+                    : isDark
+                    ? 'bg-white/[0.06] text-[#c9c0b4] hover:text-[#f5f0e8] hover:bg-white/[0.1]'
+                    : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                }`}
+              >
+                <Activity className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">
+                  {isSongCalibrated ? 'Kalibriert' : 'Kalibrieren'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSong(song.id, (s) => {
+                    const presets = [0, 3, 4, 6, 8];
+                    const nextIdx = (presets.indexOf(s.startDelaySeconds) + 1) % presets.length;
+                    return { ...s, startDelaySeconds: presets[nextIdx] };
+                  })
+                }
+                title="Count-in Verzögerung vor Start"
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium transition ${
+                  song.startDelaySeconds > 0
+                    ? isDark
+                      ? 'bg-white/[0.07] text-[#f5a623]'
+                      : 'bg-amber-100 text-amber-900'
+                    : 'text-[#787066] hover:text-[#c9c0b4]'
+                }`}
+              >
+                <Timer className="w-3.5 h-3.5" />
+                <span>{song.startDelaySeconds}s</span>
+              </button>
+
+              <span className="hidden sm:inline text-xs font-sheet text-[#8e8579] min-w-[36px] text-right">
+                {formatDuration(effectiveDuration)}
+              </span>
+            </div>
+          </div>
+        </div>
+        )}
+      </div>
+
+      {/* Quick Rehearsal Setlist Drawer (Jump, Reorder, Remove mid-rehearsal) */}
+      {showSetlistDrawer && activeSetlist && (
+        <div
+          className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-xs"
+          onClick={() => setShowSetlistDrawer(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+            className="w-[340px] max-w-[90vw] h-full bg-[#141210] border-l border-white/[0.1] shadow-2xl flex flex-col text-[#f5f0e8]"
+          >
+            <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/[0.08]">
+              <div className="min-w-0">
+                <div className="text-xs text-[#f5a623] font-semibold">Aktuelle Setlist</div>
+                <div className="text-base font-semibold truncate">{activeSetlist.name}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSetlistDrawer(false)}
+                className="p-2 rounded-full text-[#8e8579] hover:text-[#f5f0e8] hover:bg-white/[0.08]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto sheet-scroll divide-y divide-white/[0.06]">
+              {activeSetlist.songIds.map((sid, idx) => {
+                const s = allSongs.find((x) => x.id === sid);
+                if (!s) return null;
+                const isCurrent = s.id === song.id;
+                const bk = getBandKey(s.originalKey, s.transpose, s.useFlats);
+                return (
+                  <div
+                    key={sid}
+                    onClick={() => {
+                      onSelectSong(s.id, activeSetlist.id);
+                      setShowSetlistDrawer(false);
+                    }}
+                    className={`flex items-center justify-between gap-2 px-4 py-3 cursor-pointer transition ${
+                      isCurrent ? 'bg-[#f5a623]/12' : 'hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="font-sheet text-xs text-[#6e665c] w-4">{idx + 1}</span>
+                      <div className="min-w-0">
+                        <div
+                          className={`text-sm font-semibold truncate ${
+                            isCurrent ? 'text-[#f5a623]' : 'text-[#f5f0e8]'
+                          }`}
+                        >
+                          {s.title}
+                        </div>
+                        <div className="text-[11px] text-[#8e8579]">
+                          {bk}
+                          {s.capo > 0 ? ` · Capo ${s.capo}` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex items-center gap-0.5 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() =>
+                          onUpdateSetlist(activeSetlist.id, (sl) => {
+                            const copy = [...sl.songIds];
+                            [copy[idx], copy[idx - 1]] = [copy[idx - 1], copy[idx]];
+                            return { ...sl, songIds: copy };
+                          })
+                        }
+                        className="p-1.5 rounded text-[#8e8579] hover:text-[#f5f0e8] disabled:opacity-25"
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === activeSetlist.songIds.length - 1}
+                        onClick={() =>
+                          onUpdateSetlist(activeSetlist.id, (sl) => {
+                            const copy = [...sl.songIds];
+                            [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
+                            return { ...sl, songIds: copy };
+                          })
+                        }
+                        className="p-1.5 rounded text-[#8e8579] hover:text-[#f5f0e8] disabled:opacity-25"
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modals */}
+      {showSongEditor && (
+        <SongEditorModal
+          song={song}
+          onSave={(updated) => onUpdateSong(song.id, () => updated)}
+          onClose={() => setShowSongEditor(false)}
+        />
+      )}
+
+      {cueModalTarget && (
+        <CueEditorModal
+          title={
+            cueModalTarget.kind === 'section'
+              ? `Sektion „${cueModalTarget.sectionName}“`
+              : 'Zeilen-Cue bearbeiten'
+          }
+          initialCue={cueModalTarget.cue}
+          initialSpeedMultiplier={
+            cueModalTarget.kind === 'section' ? cueModalTarget.speedMultiplier : undefined
+          }
+          allowSpeedMultiplier={cueModalTarget.kind === 'section'}
+          onSave={handleSaveCue}
+          onClose={() => setCueModalTarget(null)}
+        />
+      )}
+    </div>
+  );
+};
