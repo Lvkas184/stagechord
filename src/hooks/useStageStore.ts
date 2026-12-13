@@ -71,6 +71,7 @@ const DEFAULT_DISPLAY: DisplaySettings = {
   theme: 'dark',
   showReadingGuide: true,
   showChords: true,
+  showChordDiagrams: true,
   compactMode: false,
 };
 

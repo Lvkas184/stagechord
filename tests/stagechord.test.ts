@@ -12,6 +12,7 @@ import {
   serializeSectionsToText,
 } from '../src/utils/ugParser.ts';
 import { computeScrollPxPerSecond } from '../src/utils/autoscroll.ts';
+import { extractOrderedUniqueChords, getChordVoicing } from '../src/utils/chordDiagrams.ts';
 
 test('isChordLine accurately distinguishes chord lines from lyrics and tabs', () => {
   assert.equal(isChordLine('G   Em7   Cadd9   D/F#'), true);
@@ -137,4 +138,35 @@ test('computeScrollPxPerSecond uses calibrated section duration when available',
     currentSectionHeightPx: 300,
   });
   assert.equal(fallback, 7.5);
+});
+
+test('extractOrderedUniqueChords preserves first-appearance order and resolves voicings', () => {
+  const parsed = parseUltimateGuitarText(`[Intro]
+D  Am  C  Cadd9  Em
+D  Am  C  Em
+[Verse 1]
+D  G/B  Em`);
+  const song = {
+    id: 'test_1',
+    title: 'Test',
+    artist: 'Band',
+    originalKey: 'D',
+    transpose: 0,
+    capo: 0,
+    originalCapo: 0,
+    useFlats: false,
+    bpm: 100,
+    durationSeconds: 180,
+    scrollSpeedMultiplier: 1,
+    startDelaySeconds: 4,
+    notes: '',
+    sections: parsed.sections,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+  assert.deepEqual(extractOrderedUniqueChords(song), ['D', 'Am', 'C', 'Cadd9', 'Em', 'G/B']);
+  assert.ok(getChordVoicing('Cadd9'));
+  assert.ok(getChordVoicing('G/B'));
+  assert.ok(getChordVoicing('F#m7')); // dynamic/open barre
+  assert.ok(getChordVoicing('C#m')); // dynamic barre
 });

@@ -43,9 +43,11 @@ import {
   getPlayedChord,
 } from '../utils/chords';
 import { computeScrollPxPerSecond } from '../utils/autoscroll';
+import { extractOrderedUniqueChords } from '../utils/chordDiagrams';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { CueEditorModal } from './CueEditorModal';
 import { SongEditorModal } from './SongEditorModal';
+import { ChordDiagram } from './ChordDiagram';
 
 interface StageViewProps {
   song: Song;
@@ -436,6 +438,7 @@ export const StageView: React.FC<StageViewProps> = ({
 
   const bandKey = getBandKey(song.originalKey, song.transpose, song.useFlats);
   const guitarShapeKey = getGuitarShapeKey(song.originalKey, song.transpose, song.capo, song.useFlats);
+  const orderedChords = useMemo(() => extractOrderedUniqueChords(song), [song]);
 
   const adjustSpeed = (delta: number) => {
     onUpdateSong(song.id, (s) => ({
@@ -998,6 +1001,20 @@ export const StageView: React.FC<StageViewProps> = ({
                   className="accent-[#f5a623] w-4 h-4"
                 />
               </label>
+              <label className="flex items-center justify-between text-xs cursor-pointer">
+                <span className="flex items-center gap-2 text-[#8e8579]">
+                  <Music2 className="w-3.5 h-3.5" />
+                  Griffbilder oben anzeigen
+                </span>
+                <input
+                  type="checkbox"
+                  checked={display.showChordDiagrams}
+                  onChange={(e) =>
+                    onUpdateDisplay((d) => ({ ...d, showChordDiagrams: e.target.checked }))
+                  }
+                  className="accent-[#f5a623] w-4 h-4"
+                />
+              </label>
             </div>
           </div>
         )}
@@ -1053,6 +1070,61 @@ export const StageView: React.FC<StageViewProps> = ({
         className="flex-1 overflow-y-auto sheet-scroll px-5 sm:px-10 lg:px-14 pt-6 pb-44"
       >
         <div className="mx-auto max-w-4xl">
+          {/* Optional Guitar Chord Diagrams Strip (Ordered by First Appearance) */}
+          {display.showChords && orderedChords.length > 0 && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`mb-7 rounded-2xl border px-4 py-3 ${
+                isDark
+                  ? 'bg-[#12100e]/90 border-white/[0.07]'
+                  : 'bg-white/80 border-black/[0.08]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`text-xs font-semibold shrink-0 ${
+                      isDark ? 'text-[#8e8579]' : 'text-stone-500'
+                    }`}
+                  >
+                    Griffe ({orderedChords.length})
+                  </span>
+                  {!display.showChordDiagrams && (
+                    <span className="font-sheet text-xs text-[#f5a623]/90 truncate">
+                      {orderedChords.join('  ')}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateDisplay((d) => ({ ...d, showChordDiagrams: !d.showChordDiagrams }))
+                  }
+                  className={`flex items-center gap-1 text-xs font-medium shrink-0 transition ${
+                    isDark
+                      ? 'text-[#8e8579] hover:text-[#f5f0e8]'
+                      : 'text-stone-500 hover:text-stone-900'
+                  }`}
+                >
+                  <span>{display.showChordDiagrams ? 'Ausblenden' : 'Griffbilder zeigen'}</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${
+                      display.showChordDiagrams ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {display.showChordDiagrams && (
+                <div className="mt-3 flex items-start gap-2.5 overflow-x-auto pb-1 no-scrollbar sm:flex-wrap">
+                  {orderedChords.map((chord) => (
+                    <ChordDiagram key={chord} chord={chord} isDark={isDark} />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Editorial Studio Margin Note (No Box Clutter) */}
           {song.notes && (
             <div

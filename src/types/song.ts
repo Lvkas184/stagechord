@@ -100,5 +100,6 @@ export interface DisplaySettings {
   theme: StageTheme;
   showReadingGuide: boolean;
   showChords: boolean;
+  showChordDiagrams: boolean;
   compactMode: boolean;
 }
