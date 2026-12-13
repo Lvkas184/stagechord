@@ -339,12 +339,12 @@ export const StageView: React.FC<StageViewProps> = ({
       setIsScrolling(false);
       return;
     }
-    if (song.startDelaySeconds > 0) {
-      setCountdown(song.startDelaySeconds);
+    if (display.autoScrollCountdownSeconds > 0) {
+      setCountdown(display.autoScrollCountdownSeconds);
     } else {
       setIsScrolling(true);
     }
-  }, [countdown, isScrolling, song.startDelaySeconds]);
+  }, [countdown, isScrolling, display.autoScrollCountdownSeconds]);
 
   const startCalibration = () => {
     if (song.sections.length === 0) return;
@@ -1298,6 +1298,43 @@ export const StageView: React.FC<StageViewProps> = ({
                   className="accent-[#f5a623] w-4 h-4"
                 />
               </label>
+
+              <div className="pt-2 border-t border-white/[0.08]">
+                <div className="flex items-center justify-between mb-1.5 text-xs">
+                  <span className="flex items-center gap-2 text-[#8e8579]">
+                    <Timer className="w-3.5 h-3.5" />
+                    Start-Countdown
+                  </span>
+                  <span className="font-sheet font-semibold text-[#f5a623]">
+                    {display.autoScrollCountdownSeconds > 0
+                      ? `${display.autoScrollCountdownSeconds}s`
+                      : 'Aus'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {[0, 3, 4, 6, 8].map((sec) => {
+                    const active = display.autoScrollCountdownSeconds === sec;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() =>
+                          onUpdateDisplay((d) => ({ ...d, autoScrollCountdownSeconds: sec }))
+                        }
+                        className={`py-1.5 rounded-lg border text-[11px] font-medium transition ${
+                          active
+                            ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623] font-semibold'
+                            : isDark
+                            ? 'bg-white/[0.04] border-white/[0.08] text-[#c9c0b4]'
+                            : 'bg-stone-100 border-stone-200 text-stone-700'
+                        }`}
+                      >
+                        {sec === 0 ? 'Aus' : `${sec}s`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -1946,28 +1983,6 @@ export const StageView: React.FC<StageViewProps> = ({
                 <span className="hidden md:inline">
                   {isSongCalibrated ? 'Kalibriert' : 'Kalibrieren'}
                 </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateSong(song.id, (s) => {
-                    const presets = [0, 3, 4, 6, 8];
-                    const nextIdx = (presets.indexOf(s.startDelaySeconds) + 1) % presets.length;
-                    return { ...s, startDelaySeconds: presets[nextIdx] };
-                  })
-                }
-                title="Count-in Verzögerung vor Start"
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium transition ${
-                  song.startDelaySeconds > 0
-                    ? isDark
-                      ? 'bg-white/[0.07] text-[#f5a623]'
-                      : 'bg-amber-100 text-amber-900'
-                    : 'text-[#787066] hover:text-[#c9c0b4]'
-                }`}
-              >
-                <Timer className="w-3.5 h-3.5" />
-                <span>{song.startDelaySeconds}s</span>
               </button>
 
               <span className="hidden sm:inline text-xs font-sheet text-[#8e8579] min-w-[36px] text-right">

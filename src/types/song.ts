@@ -102,4 +102,6 @@ export interface DisplaySettings {
   showChords: boolean;
   showChordDiagrams: boolean;
   compactMode: boolean;
+  /** Optional count-in countdown before Auto-Scroll starts (0 = off) */
+  autoScrollCountdownSeconds: number;
 }

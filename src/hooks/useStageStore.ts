@@ -83,6 +83,7 @@ const DEFAULT_DISPLAY: DisplaySettings = {
   showChords: true,
   showChordDiagrams: true,
   compactMode: false,
+  autoScrollCountdownSeconds: 0,
 };
 
 function loadJson<T>(key: string, fallback: T): T {

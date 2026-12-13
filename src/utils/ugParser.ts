@@ -436,7 +436,7 @@ export function createSongFromParsed(
     bpm: parsed.bpm,
     durationSeconds: estimatedDuration,
     scrollSpeedMultiplier: 1.0,
-    startDelaySeconds: 4,
+    startDelaySeconds: 0,
     notes: parsed.notes,
     sections: parsed.sections,
     rawSource,
