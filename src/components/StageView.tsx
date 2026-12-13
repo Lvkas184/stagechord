@@ -153,6 +153,13 @@ export const StageView: React.FC<StageViewProps> = ({
   const lastFrameRef = useRef<number | null>(null);
   const isProgrammaticScrollRef = useRef(false);
   const pinchStateRef = useRef<{ initialDist: number; initialFontSize: number } | null>(null);
+  const fontSizeRef = useRef<number>(display.fontSize);
+  const lastPinchEndRef = useRef<number>(0);
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    fontSizeRef.current = display.fontSize;
+  }, [display.fontSize]);
 
   const [pinchFontPreview, setPinchFontPreview] = useState<number | null>(null);
   const [isScrolling, setIsScrolling] = useState(false);
@@ -489,42 +496,111 @@ export const StageView: React.FC<StageViewProps> = ({
     onUpdateDisplay((d) => ({ ...d, fontSize: clamped }));
   }, [song, display.columns, onUpdateDisplay]);
 
-  // 2-Finger Pinch-to-Zoom on the sheet canvas (smoothly scales fontSize 9..32px)
-  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 2) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      pinchStateRef.current = {
-        initialDist: Math.hypot(dx, dy),
-        initialFontSize: display.fontSize,
-      };
-    }
-  };
+  // Native non-passive 2-Finger Pinch-to-Zoom on the sheet canvas (smoothly scales fontSize 9..32px)
+  // Using { passive: false } prevents mobile browsers (iOS Safari / Android Chrome) from hijacking
+  // the pinch gesture into browser zoom or tab-switcher overview.
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
 
-  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 2 && pinchStateRef.current) {
-      e.preventDefault();
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      const dist = Math.hypot(dx, dy);
-      if (pinchStateRef.current.initialDist > 10) {
-        const scale = dist / pinchStateRef.current.initialDist;
-        const nextSize = Math.min(
-          32,
-          Math.max(9, Math.round(pinchStateRef.current.initialFontSize * scale))
-        );
-        setPinchFontPreview(nextSize);
-        if (nextSize !== display.fontSize) {
-          onUpdateDisplay((d) => ({ ...d, fontSize: nextSize }));
+    let previewTimeout: number | null = null;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        pinchStateRef.current = {
+          initialDist: Math.hypot(dx, dy),
+          initialFontSize: fontSizeRef.current,
+        };
+        lastTapRef.current = null;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchStateRef.current) {
+        e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        if (pinchStateRef.current.initialDist > 10) {
+          const scale = dist / pinchStateRef.current.initialDist;
+          const nextSize = Math.min(
+            32,
+            Math.max(9, Math.round(pinchStateRef.current.initialFontSize * scale))
+          );
+          setPinchFontPreview(nextSize);
+          if (nextSize !== fontSizeRef.current) {
+            fontSizeRef.current = nextSize;
+            onUpdateDisplay((d) => (d.fontSize === nextSize ? d : { ...d, fontSize: nextSize }));
+          }
         }
       }
-    }
-  };
+    };
 
-  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length < 2 && pinchStateRef.current) {
-      pinchStateRef.current = null;
-      window.setTimeout(() => setPinchFontPreview(null), 500);
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2 && pinchStateRef.current) {
+        pinchStateRef.current = null;
+        lastPinchEndRef.current = performance.now();
+        if (previewTimeout !== null) window.clearTimeout(previewTimeout);
+        previewTimeout = window.setTimeout(() => setPinchFontPreview(null), 500);
+      }
+    };
+
+    const preventSafariGesture = (e: Event) => {
+      e.preventDefault();
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    el.addEventListener('gesturestart', preventSafariGesture, { passive: false });
+    el.addEventListener('gesturechange', preventSafariGesture, { passive: false });
+
+    return () => {
+      if (previewTimeout !== null) window.clearTimeout(previewTimeout);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+      el.removeEventListener('gesturestart', preventSafariGesture);
+      el.removeEventListener('gesturechange', preventSafariGesture);
+    };
+  }, [onUpdateDisplay]);
+
+  // Require intentional Double-Tap on the sheet to toggle Auto-Scroll (prevents accidental triggers)
+  const handleSheetClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (openPopover) {
+      setOpenPopover(null);
+      lastTapRef.current = null;
+      return;
+    }
+    if (window.getSelection()?.toString()) {
+      lastTapRef.current = null;
+      return;
+    }
+    if (cueEditMode || chordNudgeMode) {
+      lastTapRef.current = null;
+      return;
+    }
+    const now = performance.now();
+    // Ignore taps immediately after a 2-finger pinch gesture
+    if (now - lastPinchEndRef.current < 450) {
+      lastTapRef.current = null;
+      return;
+    }
+    const prev = lastTapRef.current;
+    if (
+      prev &&
+      now - prev.time <= 320 &&
+      Math.hypot(e.clientX - prev.x, e.clientY - prev.y) <= 44
+    ) {
+      lastTapRef.current = null;
+      toggleAutoScroll();
+    } else {
+      lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
     }
   };
 
@@ -1271,19 +1347,7 @@ export const StageView: React.FC<StageViewProps> = ({
       <div
         ref={scrollContainerRef}
         onScroll={handleManualScroll}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onClick={() => {
-          if (openPopover) {
-            setOpenPopover(null);
-            return;
-          }
-          if (window.getSelection()?.toString()) return;
-          if (!cueEditMode && !chordNudgeMode) {
-            toggleAutoScroll();
-          }
-        }}
+        onClick={handleSheetClick}
         className="flex-1 overflow-y-auto sheet-scroll px-4 sm:px-10 lg:px-14 pt-5 pb-44"
       >
         <div className="mx-auto max-w-4xl">

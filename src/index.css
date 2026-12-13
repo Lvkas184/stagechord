@@ -66,6 +66,7 @@
 .sheet-scroll {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
   scrollbar-width: thin;
   scrollbar-color: rgba(245, 166, 35, 0.22) transparent;
 }
