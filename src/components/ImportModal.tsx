@@ -14,6 +14,7 @@ import {
   KeyRound,
   ExternalLink,
   Trash2,
+  RotateCw,
 } from 'lucide-react';
 import { Song } from '../types/song';
 import { createSongFromParsed, parseUltimateGuitarText } from '../utils/ugParser';
@@ -35,6 +36,7 @@ interface PhotoPage {
   id: string;
   file: File;
   previewUrl: string;
+  rotationDeg: 0 | 90 | 180 | 270;
 }
 
 export const ImportModal: React.FC<ImportModalProps> = ({ onImport, onClose }) => {
@@ -122,8 +124,19 @@ export const ImportModal: React.FC<ImportModalProps> = ({ onImport, onClose }) =
       id: `pg_${Date.now().toString(36)}_${idx}`,
       file,
       previewUrl: URL.createObjectURL(file),
+      rotationDeg: 0,
     }));
     setPhotoPages((prev) => [...prev, ...added]);
+  };
+
+  const rotatePhotoPage = (id: string) => {
+    setPhotoPages((prev) =>
+      prev.map((p) =>
+        p.id === id
+          ? { ...p, rotationDeg: (((p.rotationDeg + 90) % 360) as 0 | 90 | 180 | 270) }
+          : p
+      )
+    );
   };
 
   const removePhotoPage = (id: string) => {
@@ -162,7 +175,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ onImport, onClose }) =
 
     try {
       const transcribed = await scanChordSheetPhotos(
-        photoPages.map((p) => p.file),
+        photoPages.map((p) => ({ file: p.file, rotationDeg: p.rotationDeg })),
         apiKey
       );
       setLoadedFileName(`Foto-Scan (${photoPages.length} ${photoPages.length === 1 ? 'Seite' : 'Seiten'})`);
@@ -402,11 +415,12 @@ export const ImportModal: React.FC<ImportModalProps> = ({ onImport, onClose }) =
                         key={page.id}
                         className="rounded-xl border border-white/[0.1] bg-[#0d0c0b] overflow-hidden flex flex-col"
                       >
-                        <div className="relative aspect-[3/4] bg-black/50 overflow-hidden">
+                        <div className="relative aspect-[3/4] bg-black/50 overflow-hidden flex items-center justify-center">
                           <img
                             src={page.previewUrl}
                             alt={`Seite ${idx + 1}`}
-                            className="w-full h-full object-cover"
+                            style={{ transform: `rotate(${page.rotationDeg}deg)` }}
+                            className="w-full h-full object-contain transition-transform duration-150"
                           />
                           <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/75 text-[#f5a623] text-[11px] font-bold backdrop-blur-sm">
                             Seite {idx + 1}
@@ -431,9 +445,15 @@ export const ImportModal: React.FC<ImportModalProps> = ({ onImport, onClose }) =
                           >
                             <ChevronLeft className="w-4 h-4" />
                           </button>
-                          <span className="text-[11px] text-[#787066]">
-                            {idx + 1} / {photoPages.length}
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => rotatePhotoPage(page.id)}
+                            title="Um 90° drehen (falls Foto quer liegt)"
+                            className="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] text-[#c9c0b4] hover:text-[#f5a623] hover:bg-white/[0.06] transition"
+                          >
+                            <RotateCw className="w-3.5 h-3.5" />
+                            <span>90°</span>
+                          </button>
                           <button
                             type="button"
                             disabled={idx === photoPages.length - 1}

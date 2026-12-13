@@ -21,11 +21,19 @@ export function saveGeminiApiKey(key: string): void {
   }
 }
 
+export interface PhotoScanInput {
+  file: File;
+  rotationDeg?: 0 | 90 | 180 | 270;
+}
+
 /**
- * Compresses an iPad camera photo to a crisp JPEG (max 1800px edge) so multi-page
- * scans upload quickly while keeping tiny chord symbols razor-sharp.
+ * Compresses (and optionally rotates upright) an iPad/iPhone camera photo to a crisp JPEG
+ * (max 1800px edge) so multi-page scans upload quickly while keeping tiny chords sharp.
  */
-async function compressImageToJpegBase64(file: File): Promise<{ mimeType: string; data: string }> {
+async function compressImageToJpegBase64(
+  file: File,
+  rotationDeg: 0 | 90 | 180 | 270 = 0
+): Promise<{ mimeType: string; data: string }> {
   const bitmap = await createImageBitmap(file);
   const maxDim = 1800;
   let { width, height } = bitmap;
@@ -36,16 +44,21 @@ async function compressImageToJpegBase64(file: File): Promise<{ mimeType: string
     height = Math.round(height * scale);
   }
 
+  const swapAxes = rotationDeg === 90 || rotationDeg === 270;
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = swapAxes ? height : width;
+  canvas.height = swapAxes ? width : height;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     bitmap.close();
     throw new Error('Canvas konnte nicht initialisiert werden.');
   }
 
-  ctx.drawImage(bitmap, 0, 0, width, height);
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  if (rotationDeg !== 0) {
+    ctx.rotate((rotationDeg * Math.PI) / 180);
+  }
+  ctx.drawImage(bitmap, -width / 2, -height / 2, width, height);
   bitmap.close();
 
   const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
@@ -122,18 +135,20 @@ async function discoverAvailableFlashModels(apiKey: string): Promise<string[]> {
 }
 
 export async function scanChordSheetPhotos(
-  files: File[],
+  inputs: PhotoScanInput[],
   apiKey: string
 ): Promise<string> {
   const trimmedKey = apiKey.trim();
   if (!trimmedKey) {
     throw new Error('Bitte hinterlege zuerst deinen kostenlosen Gemini API-Key.');
   }
-  if (files.length === 0) {
+  if (inputs.length === 0) {
     throw new Error('Bitte füge mindestens ein Foto hinzu.');
   }
 
-  const encodedImages = await Promise.all(files.map((f) => compressImageToJpegBase64(f)));
+  const encodedImages = await Promise.all(
+    inputs.map((item) => compressImageToJpegBase64(item.file, item.rotationDeg ?? 0))
+  );
 
   const parts: Array<{ text: string } | { inline_data: { mime_type: string; data: string } }> = [
     { text: TRANSCRIPTION_PROMPT },
@@ -152,9 +167,9 @@ export async function scanChordSheetPhotos(
   const discovered = await discoverAvailableFlashModels(trimmedKey);
   const models = Array.from(
     new Set([
-      'gemini-3.5-flash-lite',
       'gemini-3.8-flash',
-      ...discovered,
+      'gemini-3.5-flash-lite',
+      ...discovered.filter((m) => !m.includes('omni')),
       'gemini-flash-latest',
       'gemini-2.5-flash',
     ])
