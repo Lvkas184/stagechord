@@ -29,13 +29,13 @@ export const ChordDiagram: React.FC<ChordDiagramProps> = ({ chord, isDark }) => 
   const minFret = playedFrets.length > 0 ? Math.min(...playedFrets) : 1;
   const baseFret = maxFret <= 4 ? 1 : minFret;
 
-  // SVG layout coordinates (6 strings x 4 frets)
-  const width = 76;
-  const height = 74;
-  const left = 14;
-  const top = 16;
-  const stringGap = 10; // 5 gaps = 50px
-  const fretGap = 13; // 4 frets = 52px
+  // SVG layout coordinates (6 strings x 4 frets) — compact so 4-5 diagrams fit cleanly on phones
+  const width = 66;
+  const height = 66;
+  const left = 12;
+  const top = 14;
+  const stringGap = 8.6; // 5 gaps = 43px
+  const fretGap = 11.5; // 4 frets = 46px
   const gridWidth = stringGap * 5;
   const gridHeight = fretGap * 4;
 
@@ -46,14 +46,14 @@ export const ChordDiagram: React.FC<ChordDiagramProps> = ({ chord, isDark }) => 
 
   return (
     <div
-      className={`shrink-0 flex flex-col items-center rounded-xl border px-2 pt-2 pb-1.5 select-none ${
+      className={`shrink-0 flex flex-col items-center rounded-xl border px-1.5 pt-1.5 pb-1 select-none ${
         isDark
           ? 'bg-[#141210] border-white/[0.08]'
           : 'bg-white border-black/10'
       }`}
     >
       <span
-        className={`font-sheet text-xs font-bold leading-none mb-1 ${
+        className={`font-sheet text-[11px] sm:text-xs font-bold leading-none mb-0.5 ${
           isDark ? 'text-[#f5a623]' : 'text-amber-700'
         }`}
       >

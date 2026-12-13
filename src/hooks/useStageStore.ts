@@ -76,7 +76,7 @@ function sanitizeSongEntities(song: Song): Song {
 }
 
 const DEFAULT_DISPLAY: DisplaySettings = {
-  fontSize: 19,
+  fontSize: typeof window !== 'undefined' && window.innerWidth < 560 ? 13 : 19,
   columns: 1,
   theme: 'dark',
   showReadingGuide: true,

@@ -682,39 +682,39 @@ export const StageView: React.FC<StageViewProps> = ({
             : 'bg-[#f7f4ee]/90 border-black/[0.08]'
         }`}
       >
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-7 py-3">
-          {/* Left: Menu / Home + Song Identity */}
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-7 py-2.5 sm:py-3">
+          {/* Left: Back / Menu + Song Identity */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
             {!stageMode && (
               <>
                 <button
+                  type="button"
+                  onClick={onGoHome}
+                  className={`flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1.5 -ml-1 rounded-full text-xs font-medium transition ${
+                    isDark
+                      ? 'text-[#a39a8e] hover:text-[#f5f0e8] hover:bg-white/[0.06]'
+                      : 'text-stone-600 hover:text-stone-950 hover:bg-black/5'
+                  }`}
+                  title="Zurück zur Übersicht"
+                >
+                  <ChevronLeft className="w-5 h-5 sm:w-4 sm:h-4" />
+                  <span className="hidden sm:inline">Übersicht</span>
+                </button>
+                <button
                   onClick={onOpenSidebar}
-                  className={`lg:hidden p-2 -ml-2 rounded-xl transition ${
+                  className={`hidden sm:inline-flex lg:hidden p-2 rounded-xl transition ${
                     isDark ? 'text-[#c9c0b4] hover:bg-white/[0.06]' : 'text-stone-700 hover:bg-black/5'
                   }`}
                   title="Bibliothek öffnen"
                 >
                   <Menu className="w-5 h-5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={onGoHome}
-                  className={`hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium transition ${
-                    isDark
-                      ? 'text-[#8e8579] hover:text-[#f5f0e8] hover:bg-white/[0.06]'
-                      : 'text-stone-600 hover:text-stone-950 hover:bg-black/5'
-                  }`}
-                  title="Zurück zur Übersicht"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  Übersicht
-                </button>
               </>
             )}
 
             <div className="min-w-0">
-              <div className="flex items-baseline gap-2.5">
-                <h2 className="text-lg sm:text-[21px] font-semibold tracking-tight truncate">
+              <div className="flex items-baseline gap-2">
+                <h2 className="text-[15px] sm:text-[21px] font-semibold tracking-tight truncate">
                   {song.title}
                 </h2>
                 {setlistNav && activeSetlist && (
@@ -748,7 +748,7 @@ export const StageView: React.FC<StageViewProps> = ({
           </div>
 
           {/* Right: Focused Stage Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {setlistNav && (
               <div
                 className={`flex items-center rounded-full border overflow-hidden ${
@@ -1765,13 +1765,13 @@ export const StageView: React.FC<StageViewProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2 sm:gap-3 px-2.5 sm:px-3.5 py-2">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-3 px-2 sm:px-3.5 py-2">
             {/* Circular Play/Pause Transport + Reset */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 sm:gap-1.5">
               <button
                 type="button"
                 onClick={toggleAutoScroll}
-                className={`flex items-center gap-2 pl-3.5 pr-4 py-2 rounded-full font-semibold text-xs sm:text-sm transition ${
+                className={`flex items-center gap-1.5 px-3 sm:pl-3.5 sm:pr-4 py-2 rounded-full font-semibold text-xs sm:text-sm transition ${
                   isScrolling || countdown !== null
                     ? 'bg-rose-500 text-white'
                     : 'bg-[#f5a623] text-[#0d0c0b] hover:brightness-105'
@@ -1785,7 +1785,7 @@ export const StageView: React.FC<StageViewProps> = ({
                 ) : (
                   <>
                     <Play className="w-4 h-4 fill-current" />
-                    <span>Scroll</span>
+                    <span className="hidden xs:inline sm:inline">Scroll</span>
                   </>
                 )}
               </button>
@@ -1804,26 +1804,26 @@ export const StageView: React.FC<StageViewProps> = ({
               </button>
             </div>
 
-            {/* Live Speed Stepper & Slider */}
-            <div className="flex items-center gap-2 flex-1 max-w-[230px]">
+            {/* Live Speed Stepper & Slider (clean stepper on narrow phones, full slider on iPad/Desktop) */}
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-1 justify-center max-w-[230px]">
               <button
                 type="button"
                 onClick={() => adjustSpeed(-0.1)}
                 title="Langsamer"
-                className={`p-1.5 rounded-full transition ${
+                className={`p-2 sm:p-1.5 rounded-full transition ${
                   isDark
-                    ? 'text-[#c9c0b4] hover:bg-white/[0.08]'
-                    : 'text-stone-700 hover:bg-black/5'
+                    ? 'bg-white/[0.05] sm:bg-transparent text-[#c9c0b4] hover:bg-white/[0.1]'
+                    : 'bg-black/[0.05] sm:bg-transparent text-stone-700 hover:bg-black/10'
                 }`}
               >
                 <Minus className="w-3.5 h-3.5" />
               </button>
 
-              <div className="flex-1 flex flex-col items-center">
-                <div className="flex items-center gap-1 text-[11px] font-sheet font-semibold mb-1">
+              <div className="flex flex-col items-center sm:flex-1 min-w-[46px]">
+                <div className="flex items-center gap-1 text-xs sm:text-[11px] font-sheet font-semibold sm:mb-1">
                   <span className="text-[#f5a623]">{song.scrollSpeedMultiplier.toFixed(2)}x</span>
                   {Math.abs(activeSectionSpeed - 1.0) >= 0.04 && (
-                    <span className="text-[10px] text-sky-400">
+                    <span className="hidden sm:inline text-[10px] text-sky-400">
                       ({activeSectionSpeed.toFixed(2)}x)
                     </span>
                   )}
@@ -1840,7 +1840,7 @@ export const StageView: React.FC<StageViewProps> = ({
                       scrollSpeedMultiplier: parseFloat(e.target.value),
                     }))
                   }
-                  className="stage-slider w-full"
+                  className="hidden sm:block stage-slider w-full"
                 />
               </div>
 
@@ -1848,10 +1848,10 @@ export const StageView: React.FC<StageViewProps> = ({
                 type="button"
                 onClick={() => adjustSpeed(0.1)}
                 title="Schneller"
-                className={`p-1.5 rounded-full transition ${
+                className={`p-2 sm:p-1.5 rounded-full transition ${
                   isDark
-                    ? 'text-[#c9c0b4] hover:bg-white/[0.08]'
-                    : 'text-stone-700 hover:bg-black/5'
+                    ? 'bg-white/[0.05] sm:bg-transparent text-[#c9c0b4] hover:bg-white/[0.1]'
+                    : 'bg-black/[0.05] sm:bg-transparent text-stone-700 hover:bg-black/10'
                 }`}
               >
                 <Plus className="w-3.5 h-3.5" />

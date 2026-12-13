@@ -639,26 +639,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Top Bar */}
       <header
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-        className="shrink-0 border-b border-white/[0.07] bg-[#0d0c0b]/90 backdrop-blur-xl px-5 sm:px-10 py-4"
+        className="shrink-0 border-b border-white/[0.07] bg-[#0d0c0b]/90 backdrop-blur-xl px-4 sm:px-10 py-3.5 sm:py-4"
       >
-        <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-3 h-3 rounded-full bg-[#f5a623] shadow-[0_0_12px_rgba(245,166,35,0.6)]" />
-            <div>
-              <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[#f5f0e8]">
+        <div className="mx-auto max-w-6xl flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#f5a623] shadow-[0_0_12px_rgba(245,166,35,0.6)] shrink-0" />
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-2xl font-semibold tracking-tight text-[#f5f0e8] leading-tight">
                 StageChord
               </h1>
-              <p className="text-xs text-[#8e8579]">
-                {songs.length} Songs, {gigSetlists.length} Setlists, {playlists.length} Playlists — offline bereit
+              <p className="text-[11px] sm:text-xs text-[#8e8579] truncate">
+                {songs.length} Songs · {gigSetlists.length} Setlists · {playlists.length} Playlists
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onOpenSync}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-medium transition ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-full border text-xs font-medium transition ${
                 syncConnected
                   ? syncStatus === 'error'
                     ? 'border-rose-400/40 bg-rose-500/12 text-rose-300'
@@ -672,20 +672,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
               ) : (
                 <Cloud className="w-3.5 h-3.5" />
               )}
-              <span>
+              <span className="hidden xs:inline sm:inline">
                 {!syncConnected
                   ? 'Sync'
                   : syncStatus === 'syncing'
                   ? 'Synce…'
                   : syncStatus === 'offline'
                   ? 'Offline'
-                  : 'Cloud aktiv'}
+                  : 'Cloud'}
               </span>
             </button>
 
-            <label className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-white/[0.08] text-xs font-medium text-[#c9c0b4] hover:text-[#f5f0e8] hover:bg-white/[0.05] cursor-pointer transition">
+            <label className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-full border border-white/[0.08] text-xs font-medium text-[#c9c0b4] hover:text-[#f5f0e8] hover:bg-white/[0.05] cursor-pointer transition">
               <Upload className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Backup laden</span>
+              <span>Backup laden</span>
               <input
                 type="file"
                 accept=".json"
@@ -699,18 +699,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               type="button"
               onClick={onExportBackup}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-white/[0.08] text-xs font-medium text-[#c9c0b4] hover:text-[#f5f0e8] hover:bg-white/[0.05] transition"
+              className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-full border border-white/[0.08] text-xs font-medium text-[#c9c0b4] hover:text-[#f5f0e8] hover:bg-white/[0.05] transition"
             >
               <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sichern</span>
+              <span>Sichern</span>
             </button>
             <button
               type="button"
               onClick={onOpenImport}
-              className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#f5a623] text-[#0d0c0b] font-semibold text-sm hover:brightness-105 transition"
+              className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-full bg-[#f5a623] text-[#0d0c0b] font-semibold text-xs sm:text-sm hover:brightness-105 transition"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
-              Song importieren
+              <span>Import</span>
+              <span className="hidden sm:inline">ieren</span>
             </button>
           </div>
         </div>
@@ -1020,16 +1021,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </h2>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 {/* Search */}
-                <div className="relative">
+                <div className="relative flex-1 sm:flex-initial">
                   <Search className="w-3.5 h-3.5 text-[#787066] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Song, Künstler, Tonart…"
-                    className="w-56 sm:w-64 rounded-full bg-white/[0.04] border border-white/[0.08] pl-8 pr-3.5 py-1.5 text-sm text-[#f5f0e8] placeholder-[#6e665c] focus:outline-none focus:border-[#f5a623]/60"
+                    className="w-full sm:w-64 rounded-full bg-white/[0.04] border border-white/[0.08] pl-8 pr-3.5 py-2 sm:py-1.5 text-sm text-[#f5f0e8] placeholder-[#6e665c] focus:outline-none focus:border-[#f5a623]/60"
                   />
                 </div>
 
@@ -1117,23 +1118,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       <div key={song.id} className="relative">
                         <div
                           onClick={() => onOpenSong(song.id, null)}
-                          className="grid grid-cols-12 gap-3 sm:gap-4 items-center px-5 py-3.5 hover:bg-white/[0.03] cursor-pointer transition"
+                          className="grid grid-cols-12 gap-2.5 sm:gap-4 items-center px-4 sm:px-5 py-3 sm:py-3.5 hover:bg-white/[0.03] cursor-pointer transition"
                         >
                           <div className="col-span-8 sm:col-span-5 min-w-0">
-                            <div className="text-[15px] font-semibold text-[#f5f0e8] truncate">
+                            <div className="text-[14px] sm:text-[15px] font-semibold text-[#f5f0e8] truncate">
                               {song.title}
                             </div>
-                            <div className="text-xs text-[#8e8579] truncate mt-0.5">
-                              {song.artist}
+                            <div className="text-xs text-[#8e8579] truncate mt-0.5 flex items-center gap-2">
+                              <span className="truncate">{song.artist}</span>
+                              <span className="sm:hidden font-sheet text-[11px] text-[#6e665c] shrink-0">
+                                {song.bpm > 0 ? `${song.bpm} BPM · ` : ''}
+                                {formatDuration(song.durationSeconds)}
+                              </span>
                             </div>
                           </div>
 
-                          <div className="col-span-4 sm:col-span-2 flex items-center gap-2 justify-end sm:justify-start">
+                          <div className="col-span-4 sm:col-span-2 flex flex-col sm:flex-row items-end sm:items-center gap-0.5 sm:gap-2 justify-end sm:justify-start">
                             <span className="font-sheet text-sm font-semibold text-[#f5a623]">
                               {bandKey}
                             </span>
                             {song.capo > 0 && (
-                              <span className="text-xs text-sky-300/90 font-medium">
+                              <span className="text-[11px] sm:text-xs text-sky-300/90 font-medium">
                                 Capo {song.capo} ({shapeKey})
                               </span>
                             )}
