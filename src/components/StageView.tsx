@@ -346,17 +346,60 @@ export const StageView: React.FC<StageViewProps> = ({
     }
   }, [countdown, isScrolling, display.autoScrollCountdownSeconds]);
 
-  const startCalibration = () => {
+  const saveSectionCalibration = useCallback(
+    (sectionId: string, seconds: number) => {
+      onUpdateSong(song.id, (s) => {
+        const nextSections = s.sections.map((sec) =>
+          sec.id === sectionId ? { ...sec, calibratedSeconds: seconds } : sec
+        );
+        const allCalibrated = nextSections.every(
+          (sec) => sec.calibratedSeconds && sec.calibratedSeconds > 0
+        );
+        const totalCalibrated = Math.round(
+          nextSections.reduce((acc, sec) => acc + (sec.calibratedSeconds ?? 0), 0)
+        );
+        return {
+          ...s,
+          durationSeconds: allCalibrated ? Math.max(30, totalCalibrated) : s.durationSeconds,
+          scrollSpeedMultiplier: allCalibrated ? 1.0 : s.scrollSpeedMultiplier,
+          sections: nextSections,
+        };
+      });
+    },
+    [onUpdateSong, song.id]
+  );
+
+  const startCalibration = (fromIndex?: number) => {
     if (song.sections.length === 0) return;
+    const activeIdx = song.sections.findIndex((s) => s.id === activeSectionId);
+    const startIdx =
+      typeof fromIndex === 'number' && fromIndex >= 0 && fromIndex < song.sections.length
+        ? fromIndex
+        : activeIdx >= 0
+        ? activeIdx
+        : 0;
     setIsScrolling(false);
     setCountdown(null);
     setOpenPopover(null);
     setCalibrating(true);
-    setCalSectionIndex(0);
+    setCalSectionIndex(startIdx);
     setCalTimings({});
     setCalElapsedSec(0);
     setCalSectionStartMs(Date.now());
-    jumpToSection(song.sections[0].id);
+    jumpToSection(song.sections[startIdx].id);
+  };
+
+  const switchCalibrationSection = (index: number) => {
+    if (index < 0 || index >= song.sections.length) return;
+    setCalSectionIndex(index);
+    setCalElapsedSec(0);
+    setCalSectionStartMs(Date.now());
+    jumpToSection(song.sections[index].id);
+  };
+
+  const restartCurrentCalibrationSection = () => {
+    setCalElapsedSec(0);
+    setCalSectionStartMs(Date.now());
   };
 
   const advanceCalibration = useCallback(() => {
@@ -365,6 +408,9 @@ export const StageView: React.FC<StageViewProps> = ({
     if (!currentSec) return;
 
     const elapsed = Math.max(2, Math.round((Date.now() - calSectionStartMs) / 100) / 10);
+    // Save every finished section IMMEDIATELY so stopping mid-song never loses progress!
+    saveSectionCalibration(currentSec.id, elapsed);
+
     const updatedTimings = { ...calTimings, [currentSec.id]: elapsed };
     const nextIdx = calSectionIndex + 1;
 
@@ -375,30 +421,23 @@ export const StageView: React.FC<StageViewProps> = ({
       setCalElapsedSec(0);
       jumpToSection(song.sections[nextIdx].id);
     } else {
-      // Finished calibrating all sections — save exact section durations + total song duration!
-      const totalSec = Math.round(
-        Object.values(updatedTimings).reduce((acc, v) => acc + v, 0)
-      );
-      onUpdateSong(song.id, (s) => ({
-        ...s,
-        durationSeconds: Math.max(30, totalSec),
-        scrollSpeedMultiplier: 1.0,
-        sections: s.sections.map((sec) => ({
-          ...sec,
-          calibratedSeconds: updatedTimings[sec.id] ?? sec.calibratedSeconds,
-        })),
-      }));
       setCalibrating(false);
       setCalSectionStartMs(null);
-      setCalSavedNotice(`Kalibriert (${formatDuration(totalSec)})`);
+      const count = Object.keys(updatedTimings).length;
+      setCalSavedNotice(`${count} Sektion${count === 1 ? '' : 'en'} kalibriert`);
       window.setTimeout(() => setCalSavedNotice(null), 4000);
     }
-  }, [calibrating, calSectionStartMs, song.sections, calSectionIndex, calTimings, onUpdateSong, song.id]);
+  }, [calibrating, calSectionStartMs, song.sections, calSectionIndex, calTimings, saveSectionCalibration]);
 
   const cancelCalibration = () => {
+    const savedCount = Object.keys(calTimings).length;
     setCalibrating(false);
     setCalSectionStartMs(null);
     setCalElapsedSec(0);
+    if (savedCount > 0) {
+      setCalSavedNotice(`${savedCount} fertige Sektion${savedCount === 1 ? '' : 'en'} gespeichert`);
+      window.setTimeout(() => setCalSavedNotice(null), 4000);
+    }
   };
 
   useEffect(() => {
@@ -985,16 +1024,21 @@ export const StageView: React.FC<StageViewProps> = ({
         {/* Minimalist Section Jump Rail */}
         {song.sections.length > 1 && (
           <div className="flex items-center gap-5 px-4 sm:px-7 overflow-x-auto no-scrollbar">
-            {song.sections.map((sec) => {
-              const active = sec.id === activeSectionId;
+            {song.sections.map((sec, idx) => {
+              const active = calibrating ? idx === calSectionIndex : sec.id === activeSectionId;
+              const isCalibrated = Boolean(sec.calibratedSeconds && sec.calibratedSeconds > 0);
               return (
                 <button
                   key={sec.id}
                   type="button"
-                  onClick={() => jumpToSection(sec.id)}
+                  onClick={() =>
+                    calibrating ? switchCalibrationSection(idx) : jumpToSection(sec.id)
+                  }
                   className={`relative shrink-0 pb-2.5 pt-0.5 text-xs font-medium transition ${
                     active
-                      ? isDark
+                      ? calibrating
+                        ? 'text-emerald-400'
+                        : isDark
                         ? 'text-[#f5a623]'
                         : 'text-amber-700'
                       : isDark
@@ -1003,13 +1047,20 @@ export const StageView: React.FC<StageViewProps> = ({
                   }`}
                 >
                   {sec.name}
-                  {sec.speedMultiplier && (
+                  {calibrating && isCalibrated && (
+                    <span className="ml-1 text-emerald-400 font-bold text-[10px]">✓</span>
+                  )}
+                  {!calibrating && sec.speedMultiplier && (
                     <span className="ml-1 opacity-75 font-sheet text-[10px]">
                       {sec.speedMultiplier}x
                     </span>
                   )}
                   {active && (
-                    <span className="absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-[#f5a623]" />
+                    <span
+                      className={`absolute left-0 right-0 bottom-0 h-[2px] rounded-full ${
+                        calibrating ? 'bg-emerald-400' : 'bg-[#f5a623]'
+                      }`}
+                    />
                   )}
                 </button>
               );
@@ -1821,28 +1872,38 @@ export const StageView: React.FC<StageViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={restartCurrentCalibrationSection}
+                title="Aktuelle Sektion neu starten (0.0s)"
+                className="p-2 rounded-full text-[#a39a8e] hover:text-[#f5f0e8] hover:bg-white/[0.08] transition"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
               <button
                 type="button"
                 onClick={advanceCalibration}
-                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-emerald-400 text-[#0d0c0b] font-semibold text-xs sm:text-sm hover:brightness-105 transition"
+                className="flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-full bg-emerald-400 text-[#0d0c0b] font-semibold text-xs sm:text-sm hover:brightness-105 transition"
               >
                 {calSectionIndex + 1 < song.sections.length ? (
                   <>
-                    <span>Jetzt: {song.sections[calSectionIndex + 1].name}</span>
-                    <ChevronRight className="w-4 h-4" />
+                    <span className="max-w-[130px] sm:max-w-none truncate">
+                      Weiter: {song.sections[calSectionIndex + 1].name}
+                    </span>
+                    <ChevronRight className="w-4 h-4 shrink-0" />
                   </>
                 ) : (
                   <>
-                    <Check className="w-4 h-4" />
-                    <span>Fertig & speichern</span>
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>Fertig</span>
                   </>
                 )}
               </button>
               <button
                 type="button"
                 onClick={cancelCalibration}
-                title="Kalibrierung abbrechen"
+                title="Beenden (fertige Sektionen bleiben gespeichert)"
                 className="p-2 rounded-full text-[#8e8579] hover:text-[#f5f0e8] hover:bg-white/[0.08] transition"
               >
                 <X className="w-4 h-4" />
@@ -1963,7 +2024,7 @@ export const StageView: React.FC<StageViewProps> = ({
             <div className="flex items-center gap-1.5 pr-1">
               <button
                 type="button"
-                onClick={startCalibration}
+                onClick={() => startCalibration()}
                 title={
                   isSongCalibrated
                     ? 'Sektions-Tempo neu kalibrieren (bereits kalibriert)'
