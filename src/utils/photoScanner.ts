@@ -71,6 +71,8 @@ STRENGE REGELN:
    Capo: <Zahl 0-11, nur wenn angegeben>
    BPM: <Zahl, nur wenn angegeben>
 3. Nutze eckige Klammern auf einer eigenen Zeile für Abschnitte: [Intro], [Verse 1], [Verse 2], [Pre-Chorus], [Refrain], [Chorus], [Bridge], [Solo], [Outro] usw.
+   - Nummerierte Strophen auf Papier (z. B. "1. It won't be easy...", "2. I have to let it happen...") IMMER in [Verse 1], [Verse 2], [Verse 3] umwandeln und die Ziffern "1. ", "2. ", "3. " am Zeilenanfang WEGLASSEN!
+   - WICHTIG FÜR DEN SPIELVERLAUF (AUTO-SCROLL): Wenn auf dem Blatt später nur noch kurz "Refrain", "Chorus", "(Refrain)" oder "2x Refrain" ohne Text steht, SCHREIBE den kompletten Refrain/Chorus inkl. aller Akkorde und Textzeilen an genau dieser Stelle im Spielverlauf VOLLSTÄNDIG aus (bei 2x zweimal), damit der Song von oben bis unten durchgespielt werden kann!
 4. WICHTIGSTE REGEL — SILBENGENAUE AKKORD-POSITIONIERUNG (CHORDPRO):
    Schreibe JEDEN Akkord NICHT mit Leerzeichen in eine eigene Zeile darüber, sondern DIREKT in eckigen Klammern unmittelbar VOR den exakten Buchstaben / die exakte Silbe, über der der Akkord auf dem Papier steht!
    Beispiel:

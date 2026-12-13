@@ -217,3 +217,29 @@ test('mergeStageData merges songs from phone & iPad by latest updatedAt and resp
   assert.ok(!ids.includes('s_deleted'));
   assert.equal(merged.songs.find((s) => s.id === 's1')?.title, 'Newer Phone Title');
 });
+
+test('parseUltimateGuitarText auto-expands empty repeated Refrain/Chorus placeholders', () => {
+  const sheet = `[Verse 1]
+[C]It won't be easy
+
+[Refrain]
+[C]Don't cry for me [F]Argentina
+
+[Verse 2]
+[C]I have to let it happen
+
+Refrain
+
+[Bridge]
+[Fmaj7]Have I said too much
+
+Refrain`;
+
+  const parsed = parseUltimateGuitarText(sheet);
+  assert.equal(parsed.sections.length, 6);
+  // Both repeated "Refrain" sections should be expanded with full chords & lyrics
+  assert.equal(parsed.sections[3].name, 'Refrain');
+  assert.equal(parsed.sections[3].lines.length, 1);
+  assert.equal(parsed.sections[5].name, 'Refrain');
+  assert.equal(parsed.sections[5].lines.length, 1);
+});

@@ -326,6 +326,28 @@ export function parseUltimateGuitarText(rawText: string, fallbackTitle = 'Neuer 
     }
   }
 
+  // Auto-expand empty repeated section references (e.g. standalone "Refrain" or "[Chorus]" with no lines)
+  const cloneLinesWithNewIds = (lines: SongLine[]): SongLine[] =>
+    lines.map((ln) => ({ ...ln, id: uid('ln') }));
+
+  const baseSectionName = (name: string) =>
+    name.toLowerCase().replace(/\s*\d+$/, '').trim();
+
+  const firstFilledByBase = new Map<string, SongSection>();
+  for (const sec of sections) {
+    const base = baseSectionName(sec.name);
+    if (sec.lines.length > 0) {
+      if (!firstFilledByBase.has(base)) {
+        firstFilledByBase.set(base, sec);
+      }
+    } else if (
+      /^(chorus|refrain|pre-chorus|hook|bridge|intro|outro)$/.test(base) &&
+      firstFilledByBase.has(base)
+    ) {
+      sec.lines = cloneLinesWithNewIds(firstFilledByBase.get(base)!.lines);
+    }
+  }
+
   const nonEmptySections = sections.filter((s) => s.lines.length > 0 || sections.length === 1);
 
   if (!originalKey && firstDetectedChord) {

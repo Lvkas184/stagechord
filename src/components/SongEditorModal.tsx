@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Save, Music2 } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { X, Save, Plus } from 'lucide-react';
 import { Song } from '../types/song';
 import { parseUltimateGuitarText, serializeSectionsToText } from '../utils/ugParser';
 
@@ -18,6 +18,44 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({ song, onSave, 
   const [durationSec, setDurationSec] = useState(song.durationSeconds % 60);
   const [notes, setNotes] = useState(song.notes);
   const [sheetText, setSheetText] = useState(() => serializeSectionsToText(song.sections));
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const reusableSections = useMemo(() => {
+    const seen = new Set<string>();
+    const list: { name: string; block: string }[] = [];
+    for (const sec of song.sections) {
+      if (sec.lines.length === 0) continue;
+      const key = sec.name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({
+        name: sec.name,
+        block: serializeSectionsToText([sec]),
+      });
+    }
+    return list;
+  }, [song.sections]);
+
+  const insertSectionBlock = (block: string) => {
+    const ta = textareaRef.current;
+    if (!ta) {
+      setSheetText((prev) => `${prev.trimEnd()}\n\n${block}\n`);
+      return;
+    }
+    const start = ta.selectionStart ?? sheetText.length;
+    const end = ta.selectionEnd ?? sheetText.length;
+    const before = sheetText.slice(0, start);
+    const after = sheetText.slice(end);
+    const prefix = before.length > 0 && !before.endsWith('\n\n') ? (before.endsWith('\n') ? '\n' : '\n\n') : '';
+    const suffix = after.length > 0 && !after.startsWith('\n') ? '\n\n' : '\n';
+    const next = `${before}${prefix}${block}${suffix}${after}`;
+    setSheetText(next);
+    window.requestAnimationFrame(() => {
+      const pos = before.length + prefix.length + block.length;
+      ta.focus();
+      ta.setSelectionRange(pos, pos);
+    });
+  };
 
   const handleSave = () => {
     const parsed = parseUltimateGuitarText(sheetText, title || song.title);
@@ -148,10 +186,29 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({ song, onSave, 
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1">
-              Chord Sheet (Akkorde über Text oder ChordPro `[G]Text`)
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label className="text-xs font-medium text-zinc-400">
+                Chord Sheet (Akkorde über Text oder ChordPro `[G]Text`)
+              </label>
+              {reusableSections.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-zinc-500">Abschnitt einfügen:</span>
+                  {reusableSections.map((sec) => (
+                    <button
+                      key={sec.name}
+                      type="button"
+                      onClick={() => insertSectionBlock(sec.block)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-[#f5a623]/20 text-[11px] font-medium text-[#e5ded3] hover:text-[#f5a623] transition"
+                    >
+                      <Plus className="w-3 h-3" />
+                      {sec.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <textarea
+              ref={textareaRef}
               value={sheetText}
               onChange={(e) => setSheetText(e.target.value)}
               rows={16}
