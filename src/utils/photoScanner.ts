@@ -92,7 +92,8 @@ STRENGE REGELN:
    - Setze [Akkord] unmittelbar VOR genau diesen Buchstaben!
    - Beispiel: Wenn "E" auf dem Papier direkt über dem "s" von "sonnige" steht (und NICHT über "Höhen"), schreibe unbedingt "[E]sonnige Höhen," — niemals "sonnige [E]Höhen,".
    - Wenn "E" über dem ersten "w" von "wir, ja wir." steht und "E7" über dem zweiten "w", schreibe unbedingt "sind [E]wir, ja [E7]wir.".
-   - Wenn ein Akkord ganz am Zeilenende hinter dem letzten Wort steht (z. B. Übergangs-E7 am Strophenende), setze ihn ans Ende der Zeile (z. B. "...in [E]Ruh. [E7]").
+   - AUCH INNERHALB EINES WORTES gilt streng die senkrechte Linie: Wenn auf dem Papier z. B. "E" über dem "b" von "bestellt." steht und "E7" direkt über dem "t" oder "e" in "bestellt.", schreibe exakt "[E]bes[E7]tellt." — schiebe einen Akkord NIEMALS künstlich hinter das Wortende!
+   - Setze einen Akkord NUR DANN hinter das letzte Wort einer Zeile, wenn er auf dem Foto wirklich sichtbar im freien Rand RECHTS neben dem letzten Buchstaben steht.
    - PRÜFE vor der Ausgabe jede einzelne Zeile und jeden einzelnen Akkord visuell gegen das Foto nach, ob links/rechts kein Versatz entstanden ist!
 5. Reine Instrumental-/Intro-Zeilen ohne Text schreibe normal mit Leerzeichen getrennt (z. B. C   F   G7   C).
 6. Nutze internationale Akkord-Schreibweise (z. B. C, Am, G/B, Dsus4, Cadd9, F#m7, Em7, Cmaj7, Fmaj7 — bei deutschem "H" schreibe "B").

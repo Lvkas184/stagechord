@@ -26,6 +26,7 @@ import {
   ListMusic,
   ChevronUp,
   ChevronDown,
+  MoveHorizontal,
 } from 'lucide-react';
 import {
   Cue,
@@ -133,6 +134,12 @@ export const StageView: React.FC<StageViewProps> = ({
   const [showSetlistDrawer, setShowSetlistDrawer] = useState(false);
   const [showSongEditor, setShowSongEditor] = useState(false);
   const [cueEditMode, setCueEditMode] = useState(false);
+  const [chordNudgeMode, setChordNudgeMode] = useState(false);
+  const [selectedChordTarget, setSelectedChordTarget] = useState<{
+    sectionId: string;
+    lineId: string;
+    chordIdx: number;
+  } | null>(null);
   const [cueModalTarget, setCueModalTarget] = useState<
     | { kind: 'section'; sectionId: string; sectionName: string; cue?: Cue; speedMultiplier?: number }
     | { kind: 'line'; sectionId: string; lineId: string; cue?: Cue }
@@ -530,6 +537,84 @@ export const StageView: React.FC<StageViewProps> = ({
     }));
   };
 
+  const nudgeSelectedChord = (delta: number) => {
+    if (!selectedChordTarget) return;
+    const { sectionId, lineId, chordIdx } = selectedChordTarget;
+    onUpdateSong(song.id, (s) => ({
+      ...s,
+      sections: s.sections.map((sec) => {
+        if (sec.id !== sectionId) return sec;
+        return {
+          ...sec,
+          lines: sec.lines.map((ln) => {
+            if (ln.id !== lineId || (ln.type !== 'chords-lyrics' && ln.type !== 'chords-only')) {
+              return ln;
+            }
+            const nextChords = ln.chords.map((c, idx) =>
+              idx === chordIdx ? { ...c, index: Math.max(0, c.index + delta) } : c
+            );
+            return { ...ln, chords: nextChords };
+          }),
+        };
+      }),
+    }));
+  };
+
+  const renderInteractiveChordLine = (
+    sectionId: string,
+    line: Extract<SongLine, { type: 'chords-lyrics' | 'chords-only' }>
+  ) => {
+    const origCapo = song.originalCapo ?? 0;
+    const elements: React.ReactNode[] = [];
+    let cursor = 0;
+
+    line.chords.forEach((pos, idx) => {
+      const displayed = getPlayedChord(
+        pos.chord,
+        song.transpose,
+        song.capo,
+        song.useFlats,
+        origCapo
+      );
+      const targetCol = Math.max(pos.index, cursor === 0 ? 0 : cursor + 1);
+      if (targetCol > cursor) {
+        elements.push(<span key={`sp_${idx}`}>{' '.repeat(targetCol - cursor)}</span>);
+      }
+      const isSelected =
+        selectedChordTarget?.sectionId === sectionId &&
+        selectedChordTarget?.lineId === line.id &&
+        selectedChordTarget?.chordIdx === idx;
+
+      elements.push(
+        <button
+          key={`ch_${idx}`}
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedChordTarget({ sectionId, lineId: line.id, chordIdx: idx });
+          }}
+          className={`inline font-sheet font-bold rounded px-0.5 -mx-0.5 transition ${
+            isSelected
+              ? 'bg-[#f5a623] text-[#0d0c0b] ring-2 ring-[#f5a623]/60'
+              : 'hover:bg-[#f5a623]/25'
+          }`}
+        >
+          {displayed}
+        </button>
+      );
+      cursor = targetCol + displayed.length;
+    });
+
+    return (
+      <pre
+        className={`whitespace-pre font-bold ${isDark ? 'text-[#f5a623]' : 'text-amber-700'}`}
+        style={{ lineHeight: 1.25, letterSpacing: 0 }}
+      >
+        {elements}
+      </pre>
+    );
+  };
+
   const handleSaveCue = (cue: Cue | undefined, speedMultiplier?: number) => {
     if (!cueModalTarget) return;
     if (cueModalTarget.kind === 'section') {
@@ -728,7 +813,11 @@ export const StageView: React.FC<StageViewProps> = ({
             {/* Cues Mode Toggle */}
             <button
               type="button"
-              onClick={() => setCueEditMode((v) => !v)}
+              onClick={() => {
+                setCueEditMode((v) => !v);
+                setChordNudgeMode(false);
+                setSelectedChordTarget(null);
+              }}
               title="Band-Cues & Sektions-Tempo"
               className={`flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-medium transition ${
                 cueEditMode
@@ -741,6 +830,31 @@ export const StageView: React.FC<StageViewProps> = ({
               <Tag className="w-3.5 h-3.5" />
               <span className="hidden md:inline">Cues</span>
             </button>
+
+            {/* Independent Chord Nudge Mode */}
+            {!stageMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  setChordNudgeMode((v) => {
+                    if (v) setSelectedChordTarget(null);
+                    return !v;
+                  });
+                  setCueEditMode(false);
+                }}
+                title="Einzelne Akkorde zeichengenau schieben (ohne andere zu verschieben)"
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-medium transition ${
+                  chordNudgeMode
+                    ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623] font-semibold'
+                    : isDark
+                    ? 'bg-white/[0.04] border-white/[0.08] text-[#c9c0b4] hover:text-[#f5f0e8]'
+                    : 'bg-white border-black/10 text-stone-700 hover:bg-stone-100'
+                }`}
+              >
+                <MoveHorizontal className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Schieben</span>
+              </button>
+            )}
 
             {/* Display Settings */}
             <button
@@ -1166,7 +1280,7 @@ export const StageView: React.FC<StageViewProps> = ({
             return;
           }
           if (window.getSelection()?.toString()) return;
-          if (!cueEditMode) {
+          if (!cueEditMode && !chordNudgeMode) {
             toggleAutoScroll();
           }
         }}
@@ -1242,6 +1356,27 @@ export const StageView: React.FC<StageViewProps> = ({
               }`}
             >
               {song.notes}
+            </div>
+          )}
+
+          {chordNudgeMode && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mb-6 rounded-xl bg-[#f5a623]/12 border border-[#f5a623]/35 px-4 py-2.5 text-xs text-[#f5e3c2] flex flex-wrap items-center justify-between gap-2"
+            >
+              <span>
+                Tippe direkt auf einen Akkord und schiebe nur diesen mit <strong>← / →</strong> — alle anderen Akkorde in der Zeile bleiben stehen.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setChordNudgeMode(false);
+                  setSelectedChordTarget(null);
+                }}
+                className="px-3 py-1 rounded-full bg-[#f5a623] text-[#0d0c0b] font-semibold shrink-0"
+              >
+                Fertig
+              </button>
             </div>
           )}
 
@@ -1404,22 +1539,25 @@ export const StageView: React.FC<StageViewProps> = ({
 
                         {line.type === 'chords-lyrics' && (
                           <div className="overflow-x-auto no-scrollbar">
-                            {display.showChords && (
-                              <pre
-                                className={`whitespace-pre font-bold select-none ${
-                                  isDark ? 'text-[#f5a623]' : 'text-amber-700'
-                                }`}
-                                style={{ lineHeight: 1.25, letterSpacing: 0 }}
-                              >
-                                {renderAlignedChordLine(
-                                  line,
-                                  song.transpose,
-                                  song.capo,
-                                  song.useFlats,
-                                  song.originalCapo ?? 0
-                                )}
-                              </pre>
-                            )}
+                            {display.showChords &&
+                              (chordNudgeMode ? (
+                                renderInteractiveChordLine(section.id, line)
+                              ) : (
+                                <pre
+                                  className={`whitespace-pre font-bold select-none ${
+                                    isDark ? 'text-[#f5a623]' : 'text-amber-700'
+                                  }`}
+                                  style={{ lineHeight: 1.25, letterSpacing: 0 }}
+                                >
+                                  {renderAlignedChordLine(
+                                    line,
+                                    song.transpose,
+                                    song.capo,
+                                    song.useFlats,
+                                    song.originalCapo ?? 0
+                                  )}
+                                </pre>
+                              ))}
                             <pre
                               className={`whitespace-pre font-normal ${
                                 isDark ? 'text-[#f5f0e8]' : 'text-[#1c1916]'
@@ -1511,7 +1649,54 @@ export const StageView: React.FC<StageViewProps> = ({
           </div>
         )}
 
-        {calibrating ? (
+        {chordNudgeMode && selectedChordTarget ? (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`pointer-events-auto flex items-center gap-2 px-3 py-2 rounded-full border shadow-2xl backdrop-blur-2xl ${
+              isDark
+                ? 'bg-[#1a1714]/95 border-[#f5a623]/45 text-[#f5f0e8]'
+                : 'bg-white/95 border-amber-400 text-stone-900'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => nudgeSelectedChord(-3)}
+              className="px-2.5 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs font-sheet font-bold"
+            >
+              « 3
+            </button>
+            <button
+              type="button"
+              onClick={() => nudgeSelectedChord(-1)}
+              className="flex items-center gap-1 px-3.5 py-2 rounded-full bg-[#f5a623] text-[#0d0c0b] text-xs font-bold"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              Links
+            </button>
+            <button
+              type="button"
+              onClick={() => nudgeSelectedChord(1)}
+              className="flex items-center gap-1 px-3.5 py-2 rounded-full bg-[#f5a623] text-[#0d0c0b] text-xs font-bold"
+            >
+              Rechts
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => nudgeSelectedChord(3)}
+              className="px-2.5 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs font-sheet font-bold"
+            >
+              3 »
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedChordTarget(null)}
+              className="p-1.5 rounded-full text-[#8e8579] hover:text-[#f5f0e8]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        ) : calibrating ? (
           <div
             onClick={(e) => e.stopPropagation()}
             className={`pointer-events-auto w-full max-w-xl rounded-full border shadow-[0_16px_48px_rgba(0,0,0,0.6)] backdrop-blur-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 ${
