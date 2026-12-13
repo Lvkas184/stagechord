@@ -13,6 +13,7 @@ import {
 } from '../src/utils/ugParser.ts';
 import { computeScrollPxPerSecond } from '../src/utils/autoscroll.ts';
 import { extractOrderedUniqueChords, getChordVoicing } from '../src/utils/chordDiagrams.ts';
+import { mergeStageData } from '../src/utils/cloudSync.ts';
 
 test('isChordLine accurately distinguishes chord lines from lyrics and tabs', () => {
   assert.equal(isChordLine('G   Em7   Cadd9   D/F#'), true);
@@ -169,4 +170,50 @@ D  G/B  Em`);
   assert.ok(getChordVoicing('G/B'));
   assert.ok(getChordVoicing('F#m7')); // dynamic/open barre
   assert.ok(getChordVoicing('C#m')); // dynamic barre
+});
+
+test('mergeStageData merges songs from phone & iPad by latest updatedAt and respects deletions', () => {
+  const baseSong = (id: string, title: string, updatedAt: number) => ({
+    id,
+    title,
+    artist: 'Artist',
+    originalKey: 'G',
+    transpose: 0,
+    capo: 0,
+    originalCapo: 0,
+    useFlats: false,
+    bpm: 0,
+    durationSeconds: 180,
+    scrollSpeedMultiplier: 1,
+    startDelaySeconds: 4,
+    notes: '',
+    sections: [],
+    createdAt: 1,
+    updatedAt,
+  });
+
+  const merged = mergeStageData(
+    {
+      songs: [baseSong('s1', 'Old Title', 100), baseSong('s_mac', 'Mac Song', 200)],
+      setlists: [],
+      deletedSongIds: ['s_deleted'],
+      deletedSetlistIds: [],
+    },
+    {
+      songs: [
+        baseSong('s1', 'Newer Phone Title', 300),
+        baseSong('s_phone', "Don't Cry For Me Argentina", 400),
+        baseSong('s_deleted', 'Should Stay Deleted', 500),
+      ],
+      setlists: [],
+      deletedSongIds: [],
+      deletedSetlistIds: [],
+    }
+  );
+
+  const ids = merged.songs.map((s) => s.id);
+  assert.ok(ids.includes('s_phone'));
+  assert.ok(ids.includes('s_mac'));
+  assert.ok(!ids.includes('s_deleted'));
+  assert.equal(merged.songs.find((s) => s.id === 's1')?.title, 'Newer Phone Title');
 });

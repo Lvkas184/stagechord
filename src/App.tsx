@@ -4,6 +4,7 @@ import { Sidebar } from './components/Sidebar';
 import { StageView } from './components/StageView';
 import { HomeView } from './components/HomeView';
 import { ImportModal } from './components/ImportModal';
+import { SyncModal } from './components/SyncModal';
 
 export const App: React.FC = () => {
   const {
@@ -20,6 +21,14 @@ export const App: React.FC = () => {
     duplicateSetlist,
     exportBackupJson,
     importBackupJson,
+    syncConfig,
+    setSyncConfig,
+    syncStatus,
+    syncError,
+    lastSyncedAt,
+    syncNow,
+    deletedSongIds,
+    deletedSetlistIds,
   } = useStageStore();
 
   const [view, setView] = useState<'home' | 'song'>('home');
@@ -28,6 +37,7 @@ export const App: React.FC = () => {
   const [stageMode, setStageMode] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showSyncModal, setShowSyncModal] = useState(false);
 
   const activeSong = useMemo(
     () => songs.find((s) => s.id === activeSongId) ?? songs[0] ?? null,
@@ -86,6 +96,9 @@ export const App: React.FC = () => {
           onDuplicateSetlist={duplicateSetlist}
           onExportBackup={exportBackupJson}
           onImportBackup={importBackupJson}
+          syncConnected={Boolean(syncConfig)}
+          syncStatus={syncStatus}
+          onOpenSync={() => setShowSyncModal(true)}
         />
       ) : (
         <>
@@ -176,6 +189,27 @@ export const App: React.FC = () => {
             setView('song');
           }}
           onClose={() => setShowImportModal(false)}
+        />
+      )}
+
+      {/* Cloud Sync Modal */}
+      {showSyncModal && (
+        <SyncModal
+          syncConfig={syncConfig}
+          syncStatus={syncStatus}
+          syncError={syncError}
+          lastSyncedAt={lastSyncedAt}
+          songs={songs}
+          setlists={setlists}
+          deletedSongIds={deletedSongIds}
+          deletedSetlistIds={deletedSetlistIds}
+          onConnected={(cfg) => {
+            setSyncConfig(cfg);
+            syncNow(cfg);
+          }}
+          onDisconnected={() => setSyncConfig(null)}
+          onSyncNow={() => syncNow()}
+          onClose={() => setShowSyncModal(false)}
         />
       )}
     </div>

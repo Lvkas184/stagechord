@@ -21,6 +21,8 @@ import {
   ArrowLeftRight,
   Archive,
   ArchiveRestore,
+  Cloud,
+  RefreshCw,
 } from 'lucide-react';
 import { CollectionKind, Setlist, Song } from '../types/song';
 import { formatDuration, getBandKey, getGuitarShapeKey } from '../utils/chords';
@@ -38,6 +40,9 @@ interface HomeViewProps {
   onDuplicateSetlist: (setlistId: string, targetKind?: CollectionKind) => Setlist | null;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => { songsAdded: number; setlistsAdded: number };
+  syncConnected: boolean;
+  syncStatus: 'idle' | 'syncing' | 'synced' | 'error' | 'offline';
+  onOpenSync: () => void;
 }
 
 type SortBy = 'updated' | 'title' | 'artist' | 'key';
@@ -55,6 +60,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onDuplicateSetlist,
   onExportBackup,
   onImportBackup,
+  syncConnected,
+  syncStatus,
+  onOpenSync,
 }) => {
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortBy>('updated');
@@ -646,7 +654,35 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-2.5">
+            <button
+              type="button"
+              onClick={onOpenSync}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-medium transition ${
+                syncConnected
+                  ? syncStatus === 'error'
+                    ? 'border-rose-400/40 bg-rose-500/12 text-rose-300'
+                    : 'border-emerald-400/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/18'
+                  : 'border-white/[0.1] text-[#c9c0b4] hover:text-[#f5f0e8] hover:bg-white/[0.06]'
+              }`}
+              title="Cloud-Sync zwischen Handy, iPad & Mac"
+            >
+              {syncStatus === 'syncing' ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Cloud className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {!syncConnected
+                  ? 'Sync'
+                  : syncStatus === 'syncing'
+                  ? 'Synce…'
+                  : syncStatus === 'offline'
+                  ? 'Offline'
+                  : 'Cloud aktiv'}
+              </span>
+            </button>
+
             <label className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-white/[0.08] text-xs font-medium text-[#c9c0b4] hover:text-[#f5f0e8] hover:bg-white/[0.05] cursor-pointer transition">
               <Upload className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Backup laden</span>

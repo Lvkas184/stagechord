@@ -1,12 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CollectionKind, DisplaySettings, Setlist, Song } from '../types/song';
 import { createInitialData } from '../data/sampleSongs';
+import {
+  CloudSyncConfig,
+  consumePairingHash,
+  getSyncConfig,
+  mergeStageData,
+  pullFromGist,
+  pushToGist,
+} from '../utils/cloudSync';
 
 const STORAGE_KEYS = {
   SONGS: 'stagechord_songs_v1',
   SETLISTS: 'stagechord_setlists_v1',
   DISPLAY: 'stagechord_display_v1',
   UG_SYNCED: 'stagechord_ug_synced_v6',
+  DELETED_SONGS: 'stagechord_deleted_songs_v1',
+  DELETED_SETLISTS: 'stagechord_deleted_setlists_v1',
 };
 
 const SETLIST_NAME_PATTERN = /akzente|palaver|setlist|nachtreffen|gig|auftritt|konzert/i;
@@ -102,6 +112,145 @@ export function useStageStore() {
     const saved = loadJson<Partial<DisplaySettings>>(STORAGE_KEYS.DISPLAY, {});
     return { ...DEFAULT_DISPLAY, ...saved };
   });
+
+  const [deletedSongIds, setDeletedSongIds] = useState<string[]>(() =>
+    loadJson<string[]>(STORAGE_KEYS.DELETED_SONGS, [])
+  );
+  const [deletedSetlistIds, setDeletedSetlistIds] = useState<string[]>(() =>
+    loadJson<string[]>(STORAGE_KEYS.DELETED_SETLISTS, [])
+  );
+
+  const [syncConfig, setSyncConfig] = useState<CloudSyncConfig | null>(() => {
+    const paired = consumePairingHash();
+    return paired ?? getSyncConfig();
+  });
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error' | 'offline'>(
+    () => (typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle')
+  );
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+
+  const latestRef = useRef({ songs, setlists, deletedSongIds, deletedSetlistIds });
+  latestRef.current = { songs, setlists, deletedSongIds, deletedSetlistIds };
+  const skipNextPushRef = useRef(false);
+  const pushTimerRef = useRef<number | null>(null);
+  const syncInFlightRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.DELETED_SONGS, JSON.stringify(deletedSongIds));
+    } catch {
+      // ignore
+    }
+  }, [deletedSongIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.DELETED_SETLISTS, JSON.stringify(deletedSetlistIds));
+    } catch {
+      // ignore
+    }
+  }, [deletedSetlistIds]);
+
+  const syncNow = useCallback(
+    async (overrideConfig?: CloudSyncConfig | null) => {
+      const cfg = overrideConfig ?? syncConfig;
+      if (!cfg) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+      if (syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      setSyncStatus('syncing');
+      setSyncError(null);
+
+      try {
+        const remote = await pullFromGist(cfg);
+        const current = latestRef.current;
+
+        if (remote) {
+          const merged = mergeStageData(current, remote);
+          skipNextPushRef.current = true;
+          setSongs(merged.songs.map(sanitizeSongEntities));
+          setSetlists(merged.setlists.map(normalizeSetlistKind));
+          setDeletedSongIds(merged.deletedSongIds);
+          setDeletedSetlistIds(merged.deletedSetlistIds);
+
+          await pushToGist(cfg, {
+            version: 1,
+            updatedAt: Date.now(),
+            songs: merged.songs,
+            setlists: merged.setlists,
+            deletedSongIds: merged.deletedSongIds,
+            deletedSetlistIds: merged.deletedSetlistIds,
+          });
+        } else {
+          await pushToGist(cfg, {
+            version: 1,
+            updatedAt: Date.now(),
+            songs: current.songs,
+            setlists: current.setlists,
+            deletedSongIds: current.deletedSongIds,
+            deletedSetlistIds: current.deletedSetlistIds,
+          });
+        }
+
+        setLastSyncedAt(Date.now());
+        setSyncStatus('synced');
+      } catch (err) {
+        setSyncStatus('error');
+        setSyncError(err instanceof Error ? err.message : 'Sync fehlgeschlagen');
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    },
+    [syncConfig]
+  );
+
+  // Pull on startup, tab focus, and coming back online
+  useEffect(() => {
+    if (!syncConfig) return;
+    syncNow(syncConfig);
+
+    const onFocusOrOnline = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        syncNow(syncConfig);
+      }
+    };
+    const onOffline = () => setSyncStatus('offline');
+
+    document.addEventListener('visibilitychange', onFocusOrOnline);
+    window.addEventListener('online', onFocusOrOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      document.removeEventListener('visibilitychange', onFocusOrOnline);
+      window.removeEventListener('online', onFocusOrOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [syncConfig, syncNow]);
+
+  // Debounced auto-push on any local song/setlist edit
+  useEffect(() => {
+    if (!syncConfig) return;
+    if (skipNextPushRef.current) {
+      skipNextPushRef.current = false;
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSyncStatus('offline');
+      return;
+    }
+
+    if (pushTimerRef.current !== null) window.clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = window.setTimeout(() => {
+      syncNow(syncConfig);
+    }, 1500);
+
+    return () => {
+      if (pushTimerRef.current !== null) window.clearTimeout(pushTimerRef.current);
+    };
+  }, [songs, setlists, deletedSongIds, deletedSetlistIds, syncConfig, syncNow]);
 
   // Auto-load bundled Ultimate Guitar library once (replaces demo songs cleanly)
   useEffect(() => {
@@ -219,6 +368,7 @@ export function useStageStore() {
 
   const deleteSong = useCallback((songId: string) => {
     setSongs((prev) => prev.filter((s) => s.id !== songId));
+    setDeletedSongIds((prev) => (prev.includes(songId) ? prev : [...prev, songId]));
     setSetlists((prev) =>
       prev.map((sl) => ({
         ...sl,
@@ -251,6 +401,7 @@ export function useStageStore() {
 
   const deleteSetlist = useCallback((setlistId: string) => {
     setSetlists((prev) => prev.filter((sl) => sl.id !== setlistId));
+    setDeletedSetlistIds((prev) => (prev.includes(setlistId) ? prev : [...prev, setlistId]));
   }, []);
 
   const duplicateSetlist = useCallback(
@@ -329,5 +480,13 @@ export function useStageStore() {
     duplicateSetlist,
     exportBackupJson,
     importBackupJson,
+    syncConfig,
+    setSyncConfig,
+    syncStatus,
+    syncError,
+    lastSyncedAt,
+    syncNow,
+    deletedSongIds,
+    deletedSetlistIds,
   };
 }
