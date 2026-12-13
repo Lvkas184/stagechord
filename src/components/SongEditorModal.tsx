@@ -1,15 +1,21 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { X, Save, Plus } from 'lucide-react';
+import { X, Save, Plus, Trash2 } from 'lucide-react';
 import { Song } from '../types/song';
 import { parseUltimateGuitarText, serializeSectionsToText } from '../utils/ugParser';
 
 interface SongEditorModalProps {
   song: Song;
   onSave: (updated: Song) => void;
+  onDelete?: (songId: string) => void;
   onClose: () => void;
 }
 
-export const SongEditorModal: React.FC<SongEditorModalProps> = ({ song, onSave, onClose }) => {
+export const SongEditorModal: React.FC<SongEditorModalProps> = ({
+  song,
+  onSave,
+  onDelete,
+  onClose,
+}) => {
   const [title, setTitle] = useState(song.title);
   const [artist, setArtist] = useState(song.artist);
   const [originalKey, setOriginalKey] = useState(song.originalKey);
@@ -218,22 +224,42 @@ export const SongEditorModal: React.FC<SongEditorModalProps> = ({ song, onSave, 
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-zinc-800 bg-zinc-900/40">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2.5 rounded-xl text-sm font-medium text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition"
-          >
-            Abbrechen
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-amber-400 text-zinc-950 hover:bg-amber-300 transition"
-          >
-            <Save className="w-4 h-4" />
-            Änderungen speichern
-          </button>
+        <div className="flex items-center justify-between gap-2 px-5 py-4 border-t border-zinc-800 bg-zinc-900/40">
+          {onDelete ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`„${song.title}“ wirklich endgültig löschen?`)) {
+                  onDelete(song.id);
+                  onClose();
+                }
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-sm font-medium text-rose-400 hover:bg-rose-500/15 transition"
+            >
+              <Trash2 className="w-4 h-4" />
+              Song löschen
+            </button>
+          ) : (
+            <div />
+          )}
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2.5 rounded-xl text-sm font-medium text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition"
+            >
+              Abbrechen
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-amber-400 text-zinc-950 hover:bg-amber-300 transition"
+            >
+              <Save className="w-4 h-4" />
+              Änderungen speichern
+            </button>
+          </div>
         </div>
       </div>
     </div>

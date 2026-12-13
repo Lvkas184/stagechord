@@ -172,6 +172,7 @@ export const App: React.FC = () => {
               onGoHome={handleGoHome}
               onUpdateDisplay={setDisplay}
               onUpdateSong={updateSong}
+              onDeleteSong={handleDeleteSong}
               onUpdateSetlist={updateSetlist}
               onSelectSong={handleOpenSong}
             />

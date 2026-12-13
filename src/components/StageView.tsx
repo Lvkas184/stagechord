@@ -60,6 +60,7 @@ interface StageViewProps {
   onGoHome: () => void;
   onUpdateDisplay: (updater: (prev: DisplaySettings) => DisplaySettings) => void;
   onUpdateSong: (songId: string, updater: (song: Song) => Song) => void;
+  onDeleteSong: (songId: string) => void;
   onUpdateSetlist: (setlistId: string, updater: (sl: Setlist) => Setlist) => void;
   onSelectSong: (songId: string, setlistId?: string | null) => void;
 }
@@ -122,6 +123,7 @@ export const StageView: React.FC<StageViewProps> = ({
   onGoHome,
   onUpdateDisplay,
   onUpdateSong,
+  onDeleteSong,
   onUpdateSetlist,
   onSelectSong,
 }) => {
@@ -1731,6 +1733,10 @@ export const StageView: React.FC<StageViewProps> = ({
         <SongEditorModal
           song={song}
           onSave={(updated) => onUpdateSong(song.id, () => updated)}
+          onDelete={(id) => {
+            onDeleteSong(id);
+            onGoHome();
+          }}
           onClose={() => setShowSongEditor(false)}
         />
       )}
