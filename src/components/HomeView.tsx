@@ -490,6 +490,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             <span className="hidden sm:inline font-sheet text-xs text-[#787066] w-10 text-right mr-1">
                               {formatDuration(song.durationSeconds)}
                             </span>
+                            {selectedSetlist.kind === 'playlist' && gigSetlists.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAddingToPlaylistSongId(
+                                    addingToPlaylistSongId === song.id ? null : song.id
+                                  )
+                                }
+                                title="Song zu einer Auftritts-Setlist hinzufügen"
+                                className={`px-2 py-1 rounded-full text-[11px] font-semibold border transition mr-1 ${
+                                  addingToPlaylistSongId === song.id
+                                    ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623]'
+                                    : 'border-[#f5a623]/30 text-[#f5a623] hover:bg-[#f5a623]/15'
+                                }`}
+                              >
+                                + Setlist
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={idx === 0}
@@ -516,6 +534,47 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             </button>
                           </div>
                         </div>
+
+                        {selectedSetlist.kind === 'playlist' &&
+                          addingToPlaylistSongId === song.id && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-1.5 rounded-xl px-3.5 py-2.5 bg-[#1a1714] border border-[#f5a623]/25 flex flex-wrap items-center gap-2"
+                            >
+                              <span className="text-xs text-[#8e8579] mr-1">
+                                In Auftritts-Setlist:
+                              </span>
+                              {gigSetlists.map((sl) => {
+                                const included = sl.songIds.includes(song.id);
+                                return (
+                                  <button
+                                    key={sl.id}
+                                    type="button"
+                                    onClick={() => toggleSongInSetlist(sl.id, song.id)}
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition ${
+                                      included
+                                        ? 'bg-[#f5a623]/15 border-[#f5a623]/45 text-[#f5a623]'
+                                        : 'border-white/[0.1] text-[#c9c0b4] hover:border-white/25'
+                                    }`}
+                                  >
+                                    {included ? (
+                                      <Check className="w-3 h-3" />
+                                    ) : (
+                                      <Plus className="w-3 h-3 opacity-70" />
+                                    )}
+                                    {sl.name}
+                                  </button>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                onClick={() => setAddingToPlaylistSongId(null)}
+                                className="ml-auto text-xs text-[#8e8579] hover:text-[#f5f0e8]"
+                              >
+                                Fertig
+                              </button>
+                            </div>
+                          )}
                       </div>
                     );
                   })}
@@ -1120,7 +1179,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           onClick={() => onOpenSong(song.id, null)}
                           className="grid grid-cols-12 gap-2.5 sm:gap-4 items-center px-4 sm:px-5 py-3 sm:py-3.5 hover:bg-white/[0.03] cursor-pointer transition"
                         >
-                          <div className="col-span-8 sm:col-span-5 min-w-0">
+                          <div className="col-span-7 sm:col-span-5 min-w-0">
                             <div className="text-[14px] sm:text-[15px] font-semibold text-[#f5f0e8] truncate">
                               {song.title}
                             </div>
@@ -1133,7 +1192,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             </div>
                           </div>
 
-                          <div className="col-span-4 sm:col-span-2 flex flex-col sm:flex-row items-end sm:items-center gap-0.5 sm:gap-2 justify-end sm:justify-start">
+                          <div className="col-span-3 sm:col-span-2 flex flex-col sm:flex-row items-end sm:items-center gap-0.5 sm:gap-2 justify-end sm:justify-start">
                             <span className="font-sheet text-sm font-semibold text-[#f5a623]">
                               {bandKey}
                             </span>
@@ -1156,7 +1215,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           </div>
 
                           <div
-                            className="hidden sm:flex col-span-2 items-center justify-end gap-1.5"
+                            className="col-span-2 flex items-center justify-end gap-1"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
@@ -1164,9 +1223,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                               onClick={() =>
                                 setAddingToPlaylistSongId(showingPlaylistPicker ? null : song.id)
                               }
-                              className="px-2.5 py-1 rounded-full text-xs text-[#c9c0b4] hover:text-[#f5f0e8] hover:bg-white/[0.07] transition"
+                              title="Zu Setlist oder Playlist hinzufügen"
+                              className={`px-2 sm:px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-medium border transition whitespace-nowrap ${
+                                showingPlaylistPicker
+                                  ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623] font-semibold'
+                                  : 'border-[#f5a623]/25 text-[#f5a623] hover:bg-[#f5a623]/15'
+                              }`}
                             >
-                              + Playlist
+                              + Setlist
                             </button>
                             <button
                               type="button"
@@ -1175,7 +1239,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                                   onDeleteSong(song.id);
                                 }
                               }}
-                              className="p-1.5 rounded-full text-[#6e665c] hover:text-rose-400 hover:bg-white/[0.06] transition"
+                              className="hidden sm:inline-flex p-1.5 rounded-full text-[#6e665c] hover:text-rose-400 hover:bg-white/[0.06] transition"
                               title="Song löschen"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1183,38 +1247,69 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           </div>
                         </div>
 
-                        {/* Inline Playlist Picker */}
+                        {/* Inline Setlist & Playlist Picker */}
                         {showingPlaylistPicker && (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="px-5 py-3 bg-[#1a1714] border-t border-white/[0.06] flex flex-wrap items-center gap-2"
+                            className="px-4 sm:px-5 py-3 bg-[#1a1714] border-t border-white/[0.06] space-y-2.5"
                           >
-                            <span className="text-xs text-[#8e8579] mr-1">Zu Playlist hinzufügen:</span>
-                            {setlists.map((sl) => {
-                              const included = sl.songIds.includes(song.id);
-                              return (
-                                <button
-                                  key={sl.id}
-                                  type="button"
-                                  onClick={() => toggleSongInSetlist(sl.id, song.id)}
-                                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition ${
-                                    included
-                                      ? 'bg-[#f5a623]/15 border-[#f5a623]/40 text-[#f5a623]'
-                                      : 'border-white/[0.1] text-[#c9c0b4] hover:border-white/25'
-                                  }`}
-                                >
-                                  {included && <Check className="w-3 h-3" />}
-                                  {sl.name}
-                                </button>
-                              );
-                            })}
-                            <button
-                              type="button"
-                              onClick={() => setAddingToPlaylistSongId(null)}
-                              className="ml-auto text-xs text-[#8e8579] hover:text-[#f5f0e8]"
-                            >
-                              Schließen
-                            </button>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-semibold text-[#f5a623] mr-1">
+                                Auftritts-Setlists:
+                              </span>
+                              {gigSetlists.map((sl) => {
+                                const included = sl.songIds.includes(song.id);
+                                return (
+                                  <button
+                                    key={sl.id}
+                                    type="button"
+                                    onClick={() => toggleSongInSetlist(sl.id, song.id)}
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition ${
+                                      included
+                                        ? 'bg-[#f5a623]/15 border-[#f5a623]/45 text-[#f5a623]'
+                                        : 'border-white/[0.1] text-[#c9c0b4] hover:border-white/25'
+                                    }`}
+                                  >
+                                    {included ? (
+                                      <Check className="w-3 h-3" />
+                                    ) : (
+                                      <Plus className="w-3 h-3 opacity-70" />
+                                    )}
+                                    {sl.name}
+                                  </button>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                onClick={() => setAddingToPlaylistSongId(null)}
+                                className="ml-auto text-xs text-[#8e8579] hover:text-[#f5f0e8]"
+                              >
+                                Fertig
+                              </button>
+                            </div>
+                            {playlists.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-white/[0.05]">
+                                <span className="text-[11px] text-[#8e8579] mr-1">Playlists:</span>
+                                {playlists.map((pl) => {
+                                  const included = pl.songIds.includes(song.id);
+                                  return (
+                                    <button
+                                      key={pl.id}
+                                      type="button"
+                                      onClick={() => toggleSongInSetlist(pl.id, song.id)}
+                                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium border transition ${
+                                        included
+                                          ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                                          : 'border-white/[0.08] text-[#a39a8e] hover:border-white/20'
+                                      }`}
+                                    >
+                                      {included && <Check className="w-3 h-3" />}
+                                      {pl.name}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>

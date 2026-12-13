@@ -24,11 +24,13 @@ import {
   Check,
   X,
   ListMusic,
+  ListPlus,
   ChevronUp,
   ChevronDown,
   MoveHorizontal,
 } from 'lucide-react';
 import {
+  CollectionKind,
   Cue,
   CueColor,
   DisplaySettings,
@@ -54,6 +56,7 @@ interface StageViewProps {
   song: Song;
   activeSetlist: Setlist | null;
   allSongs: Song[];
+  allSetlists: Setlist[];
   display: DisplaySettings;
   stageMode: boolean;
   onToggleStageMode: () => void;
@@ -62,6 +65,7 @@ interface StageViewProps {
   onUpdateDisplay: (updater: (prev: DisplaySettings) => DisplaySettings) => void;
   onUpdateSong: (songId: string, updater: (song: Song) => Song) => void;
   onDeleteSong: (songId: string) => void;
+  onCreateSetlist: (name: string, description?: string, kind?: CollectionKind) => Setlist;
   onUpdateSetlist: (setlistId: string, updater: (sl: Setlist) => Setlist) => void;
   onSelectSong: (songId: string, setlistId?: string | null) => void;
 }
@@ -117,6 +121,7 @@ export const StageView: React.FC<StageViewProps> = ({
   song,
   activeSetlist,
   allSongs,
+  allSetlists,
   display,
   stageMode,
   onToggleStageMode,
@@ -125,12 +130,14 @@ export const StageView: React.FC<StageViewProps> = ({
   onUpdateDisplay,
   onUpdateSong,
   onDeleteSong,
+  onCreateSetlist,
   onUpdateSetlist,
   onSelectSong,
 }) => {
   const isDark = display.theme === 'dark';
 
-  const [openPopover, setOpenPopover] = useState<'key' | 'display' | null>(null);
+  const [openPopover, setOpenPopover] = useState<'key' | 'display' | 'setlist' | null>(null);
+  const [newQuickSetlistName, setNewQuickSetlistName] = useState('');
   const [showSetlistDrawer, setShowSetlistDrawer] = useState(false);
   const [showSongEditor, setShowSongEditor] = useState(false);
   const [cueEditMode, setCueEditMode] = useState(false);
@@ -797,39 +804,39 @@ export const StageView: React.FC<StageViewProps> = ({
             : 'bg-[#f7f4ee]/90 border-black/[0.08]'
         }`}
       >
-        <div className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-7 py-2.5 sm:py-3">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 py-2.5 sm:py-3">
           {/* Left: Back / Menu + Song Identity */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
             {!stageMode && (
               <>
                 <button
                   type="button"
                   onClick={onGoHome}
-                  className={`flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1.5 -ml-1 rounded-full text-xs font-medium transition ${
+                  className={`flex items-center gap-1 p-1.5 xl:px-2.5 xl:py-1.5 -ml-1 rounded-full text-xs font-medium shrink-0 transition ${
                     isDark
                       ? 'text-[#a39a8e] hover:text-[#f5f0e8] hover:bg-white/[0.06]'
                       : 'text-stone-600 hover:text-stone-950 hover:bg-black/5'
                   }`}
                   title="Zurück zur Übersicht"
                 >
-                  <ChevronLeft className="w-5 h-5 sm:w-4 sm:h-4" />
-                  <span className="hidden sm:inline">Übersicht</span>
+                  <ChevronLeft className="w-5 h-5 xl:w-4 xl:h-4" />
+                  <span className="hidden xl:inline">Übersicht</span>
                 </button>
                 <button
                   onClick={onOpenSidebar}
-                  className={`hidden sm:inline-flex lg:hidden p-2 rounded-xl transition ${
-                    isDark ? 'text-[#c9c0b4] hover:bg-white/[0.06]' : 'text-stone-700 hover:bg-black/5'
+                  className={`hidden md:inline-flex lg:hidden p-1.5 rounded-full shrink-0 transition ${
+                    isDark ? 'text-[#a39a8e] hover:text-[#f5f0e8] hover:bg-white/[0.06]' : 'text-stone-600 hover:bg-black/5'
                   }`}
                   title="Bibliothek öffnen"
                 >
-                  <Menu className="w-5 h-5" />
+                  <Menu className="w-4 h-4" />
                 </button>
               </>
             )}
 
-            <div className="min-w-0">
-              <div className="flex items-baseline gap-2">
-                <h2 className="text-[15px] sm:text-[21px] font-semibold tracking-tight truncate">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="text-[15px] sm:text-[19px] font-semibold tracking-tight truncate">
                   {song.title}
                 </h2>
                 {setlistNav && activeSetlist && (
@@ -837,33 +844,39 @@ export const StageView: React.FC<StageViewProps> = ({
                     type="button"
                     onClick={() => setShowSetlistDrawer(true)}
                     title="Aktuelle Gig-Setlist öffnen & in der Probe umordnen"
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold transition ${
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition ${
                       isDark
                         ? 'bg-[#f5a623]/15 text-[#f5a623] hover:bg-[#f5a623]/25'
                         : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
                     }`}
                   >
-                    <ListMusic className="w-3 h-3" />
-                    {setlistNav.index + 1} / {setlistNav.total}
+                    <ListMusic className="w-3 h-3 shrink-0" />
+                    <span>
+                      {setlistNav.index + 1} / {setlistNav.total}
+                    </span>
                   </button>
                 )}
               </div>
               <div
-                className={`text-xs truncate flex items-center gap-3 mt-0.5 ${
+                className={`text-xs flex items-center gap-2.5 mt-0.5 min-w-0 ${
                   isDark ? 'text-[#8e8579]' : 'text-stone-500'
                 }`}
               >
-                <span>{song.artist}</span>
-                {song.bpm > 0 && <span>{song.bpm} BPM</span>}
+                <span className="truncate">{song.artist}</span>
+                {song.bpm > 0 && (
+                  <span className="whitespace-nowrap shrink-0">{song.bpm} BPM</span>
+                )}
                 {wakeLocked && (
-                  <span className="text-emerald-400/90 font-medium">Display wach</span>
+                  <span className="hidden sm:inline whitespace-nowrap shrink-0 text-emerald-400/90 font-medium">
+                    Display wach
+                  </span>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Right: Focused Stage Controls */}
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* Right: Focused Stage Controls (clean icon pills on Phone & iPad, labels on wide desktop) */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {setlistNav && (
               <div
                 className={`flex items-center rounded-full border overflow-hidden ${
@@ -876,7 +889,7 @@ export const StageView: React.FC<StageViewProps> = ({
                   onClick={() =>
                     setlistNav.prevId && onSelectSong(setlistNav.prevId, activeSetlist?.id)
                   }
-                  className="p-2 disabled:opacity-25 hover:bg-white/[0.06] transition"
+                  className="p-1.5 sm:p-2 disabled:opacity-25 hover:bg-white/[0.06] transition"
                   title="Vorheriger Song"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -887,7 +900,7 @@ export const StageView: React.FC<StageViewProps> = ({
                   onClick={() =>
                     setlistNav.nextId && onSelectSong(setlistNav.nextId, activeSetlist?.id)
                   }
-                  className="p-2 disabled:opacity-25 hover:bg-white/[0.06] transition"
+                  className="p-1.5 sm:p-2 disabled:opacity-25 hover:bg-white/[0.06] transition"
                   title="Nächster Song"
                 >
                   <ChevronRight className="w-4 h-4" />
@@ -899,7 +912,7 @@ export const StageView: React.FC<StageViewProps> = ({
             <button
               type="button"
               onClick={() => setOpenPopover(openPopover === 'key' ? null : 'key')}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs sm:text-[13px] font-semibold transition ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-full border text-xs sm:text-[13px] font-semibold whitespace-nowrap transition ${
                 openPopover === 'key'
                   ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623]'
                   : isDark
@@ -912,7 +925,7 @@ export const StageView: React.FC<StageViewProps> = ({
               </span>
               {song.capo > 0 && (
                 <span
-                  className={`text-[11px] font-medium pl-2 border-l ${
+                  className={`text-[11px] font-medium pl-1.5 border-l ${
                     openPopover === 'key'
                       ? 'border-black/20 text-[#0d0c0b]'
                       : isDark
@@ -920,10 +933,33 @@ export const StageView: React.FC<StageViewProps> = ({
                       : 'border-black/15 text-sky-700'
                   }`}
                 >
-                  Capo {song.capo} ({guitarShapeKey})
+                  <span className="sm:hidden">C{song.capo}</span>
+                  <span className="hidden sm:inline xl:hidden">Capo {song.capo}</span>
+                  <span className="hidden xl:inline">
+                    Capo {song.capo} ({guitarShapeKey})
+                  </span>
                 </span>
               )}
             </button>
+
+            {/* Quick Add to Setlist */}
+            {!stageMode && (
+              <button
+                type="button"
+                onClick={() => setOpenPopover(openPopover === 'setlist' ? null : 'setlist')}
+                title="Zu Setlist / Playlist hinzufügen"
+                className={`flex items-center gap-1.5 p-2 xl:px-3 rounded-full border text-xs font-medium transition ${
+                  openPopover === 'setlist'
+                    ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623] font-semibold'
+                    : isDark
+                    ? 'bg-white/[0.04] border-white/[0.08] text-[#c9c0b4] hover:text-[#f5f0e8]'
+                    : 'bg-white border-black/10 text-stone-700 hover:bg-stone-100'
+                }`}
+              >
+                <ListPlus className="w-4 h-4" />
+                <span className="hidden xl:inline">Setlist</span>
+              </button>
+            )}
 
             {/* Cues Mode Toggle */}
             <button
@@ -934,7 +970,7 @@ export const StageView: React.FC<StageViewProps> = ({
                 setSelectedChordTarget(null);
               }}
               title="Band-Cues & Sektions-Tempo"
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-medium transition ${
+              className={`flex items-center gap-1.5 p-2 xl:px-3 rounded-full border text-xs font-medium transition ${
                 cueEditMode
                   ? 'bg-violet-500 text-white border-violet-400'
                   : isDark
@@ -942,8 +978,8 @@ export const StageView: React.FC<StageViewProps> = ({
                   : 'bg-white border-black/10 text-stone-700 hover:bg-stone-100'
               }`}
             >
-              <Tag className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Cues</span>
+              <Tag className="w-4 h-4" />
+              <span className="hidden xl:inline">Cues</span>
             </button>
 
             {/* Independent Chord Nudge Mode */}
@@ -958,7 +994,7 @@ export const StageView: React.FC<StageViewProps> = ({
                   setCueEditMode(false);
                 }}
                 title="Einzelne Akkorde zeichengenau schieben (ohne andere zu verschieben)"
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-medium transition ${
+                className={`hidden sm:flex items-center gap-1.5 p-2 xl:px-3 rounded-full border text-xs font-medium transition ${
                   chordNudgeMode
                     ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623] font-semibold'
                     : isDark
@@ -966,7 +1002,7 @@ export const StageView: React.FC<StageViewProps> = ({
                     : 'bg-white border-black/10 text-stone-700 hover:bg-stone-100'
                 }`}
               >
-                <MoveHorizontal className="w-3.5 h-3.5" />
+                <MoveHorizontal className="w-4 h-4" />
                 <span className="hidden xl:inline">Schieben</span>
               </button>
             )}
@@ -1007,7 +1043,7 @@ export const StageView: React.FC<StageViewProps> = ({
               type="button"
               onClick={onToggleStageMode}
               title={stageMode ? 'Bühnenmodus beenden' : 'Bühnenmodus'}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-full border text-xs font-semibold transition ${
+              className={`flex items-center gap-1.5 p-2 xl:px-3 rounded-full border text-xs font-semibold transition ${
                 stageMode
                   ? 'bg-[#f5a623] text-[#0d0c0b] border-[#f5a623]'
                   : isDark
@@ -1015,8 +1051,8 @@ export const StageView: React.FC<StageViewProps> = ({
                   : 'bg-white border-black/10 text-stone-800 hover:bg-stone-100'
               }`}
             >
-              {stageMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{stageMode ? 'Fertig' : 'Bühne'}</span>
+              {stageMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              <span className="hidden xl:inline">{stageMode ? 'Fertig' : 'Bühne'}</span>
             </button>
           </div>
         </div>
@@ -1065,6 +1101,156 @@ export const StageView: React.FC<StageViewProps> = ({
                 </button>
               );
             })}
+          </div>
+        )}
+
+        {/* Quick Add to Setlist / Playlist Popover */}
+        {openPopover === 'setlist' && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`popover-enter absolute right-4 sm:right-7 top-[64px] z-30 w-[310px] max-w-[calc(100vw-32px)] rounded-2xl border p-4 shadow-2xl space-y-3.5 backdrop-blur-2xl max-h-[75vh] overflow-y-auto ${
+              isDark
+                ? 'bg-[#1a1714]/96 border-white/[0.12] text-[#f5f0e8]'
+                : 'bg-white/96 border-black/10 text-stone-900'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[#8e8579]">
+                Zu Setlist hinzufügen
+              </span>
+              <button
+                type="button"
+                onClick={() => setOpenPopover(null)}
+                className="p-1 rounded-full text-[#8e8579] hover:text-[#f5f0e8]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {(() => {
+              const activeGigSetlists = allSetlists.filter(
+                (sl) => sl.kind !== 'playlist' && !sl.archived
+              );
+              const playlists = allSetlists.filter((sl) => sl.kind === 'playlist');
+              const toggleInList = (slId: string) => {
+                onUpdateSetlist(slId, (sl) => {
+                  const exists = sl.songIds.includes(song.id);
+                  return {
+                    ...sl,
+                    songIds: exists
+                      ? sl.songIds.filter((id) => id !== song.id)
+                      : [...sl.songIds, song.id],
+                    updatedAt: Date.now(),
+                  };
+                });
+              };
+              return (
+                <>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[#f5a623]">
+                      Auftritts-Setlists
+                    </div>
+                    {activeGigSetlists.length === 0 ? (
+                      <div className="text-xs text-[#787066]">
+                        Noch keine aktive Setlist – leg unten schnell eine an.
+                      </div>
+                    ) : (
+                      activeGigSetlists.map((sl) => {
+                        const included = sl.songIds.includes(song.id);
+                        return (
+                          <button
+                            key={sl.id}
+                            type="button"
+                            onClick={() => toggleInList(sl.id)}
+                            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left text-xs font-medium transition ${
+                              included
+                                ? 'bg-[#f5a623]/15 border-[#f5a623]/45 text-[#f5a623]'
+                                : isDark
+                                ? 'bg-white/[0.03] border-white/[0.08] text-[#e5ded3] hover:bg-white/[0.07]'
+                                : 'bg-stone-50 border-stone-200 text-stone-800 hover:bg-stone-100'
+                            }`}
+                          >
+                            <span className="truncate">{sl.name}</span>
+                            <span className="flex items-center gap-1 shrink-0 font-sheet text-[11px]">
+                              <span className="opacity-70">{sl.songIds.length}</span>
+                              {included ? (
+                                <Check className="w-3.5 h-3.5 text-[#f5a623]" />
+                              ) : (
+                                <Plus className="w-3.5 h-3.5 opacity-60" />
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Quick create new gig setlist & immediately add this song */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const trimmed = newQuickSetlistName.trim();
+                      if (!trimmed) return;
+                      const created = onCreateSetlist(trimmed, '', 'setlist');
+                      onUpdateSetlist(created.id, (sl) => ({
+                        ...sl,
+                        songIds: [song.id],
+                        updatedAt: Date.now(),
+                      }));
+                      setNewQuickSetlistName('');
+                    }}
+                    className="flex items-center gap-1.5 pt-1"
+                  >
+                    <input
+                      type="text"
+                      value={newQuickSetlistName}
+                      onChange={(e) => setNewQuickSetlistName(e.target.value)}
+                      placeholder="Neue Setlist + Song…"
+                      className={`flex-1 min-w-0 rounded-xl border px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#f5a623] ${
+                        isDark
+                          ? 'bg-white/[0.04] border-white/[0.1] text-[#f5f0e8] placeholder-[#6e665c]'
+                          : 'bg-stone-50 border-stone-200 text-stone-900 placeholder-stone-400'
+                      }`}
+                    />
+                    <button
+                      type="submit"
+                      disabled={!newQuickSetlistName.trim()}
+                      className="px-2.5 py-1.5 rounded-xl bg-[#f5a623] text-[#0d0c0b] text-xs font-semibold disabled:opacity-35 shrink-0"
+                    >
+                      + Neu
+                    </button>
+                  </form>
+
+                  {playlists.length > 0 && (
+                    <div className="space-y-1.5 pt-2 border-t border-white/[0.08]">
+                      <div className="text-[11px] font-semibold text-[#8e8579]">Playlists</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {playlists.map((pl) => {
+                          const included = pl.songIds.includes(song.id);
+                          return (
+                            <button
+                              key={pl.id}
+                              type="button"
+                              onClick={() => toggleInList(pl.id)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${
+                                included
+                                  ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                                  : isDark
+                                  ? 'border-white/[0.1] text-[#c9c0b4] hover:border-white/25'
+                                  : 'border-stone-200 text-stone-700 hover:bg-stone-100'
+                              }`}
+                            >
+                              {included && <Check className="w-3 h-3" />}
+                              <span>{pl.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         )}
 

@@ -165,6 +165,7 @@ export const App: React.FC = () => {
               song={activeSong}
               activeSetlist={activeSetlist}
               allSongs={songs}
+              allSetlists={setlists}
               display={display}
               stageMode={stageMode}
               onToggleStageMode={() => setStageMode((v) => !v)}
@@ -173,6 +174,7 @@ export const App: React.FC = () => {
               onUpdateDisplay={setDisplay}
               onUpdateSong={updateSong}
               onDeleteSong={handleDeleteSong}
+              onCreateSetlist={createSetlist}
               onUpdateSetlist={updateSetlist}
               onSelectSong={handleOpenSong}
             />
