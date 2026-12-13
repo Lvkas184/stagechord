@@ -76,6 +76,43 @@ STRENGE REGELN:
 6. Behalte alle deutschen Umlaute (ä, ö, ü, ß) exakt bei.
 7. Entferne Seitenzahlen, Fußzeilen, Copyright-Blöcke oder doppelte Songtitel auf Seite 2/3, damit alle Seiten wie ein zusammenhängendes Sheet fließen.`;
 
+async function discoverAvailableFlashModels(apiKey: string): Promise<string[]> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    );
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      models?: { name?: string; supportedGenerationMethods?: string[] }[];
+    };
+    const candidates = (json.models || [])
+      .filter((m) => {
+        const name = (m.name || '').toLowerCase();
+        const methods = m.supportedGenerationMethods || [];
+        return (
+          methods.includes('generateContent') &&
+          name.includes('gemini') &&
+          name.includes('flash') &&
+          !name.includes('2.0') &&
+          !name.includes('1.5') &&
+          !name.includes('1.0') &&
+          !name.includes('tts') &&
+          !name.includes('audio') &&
+          !name.includes('image') &&
+          !name.includes('lite')
+        );
+      })
+      .map((m) => (m.name || '').replace(/^models\//, ''))
+      .filter(Boolean);
+
+    // Prefer newest version numbers first (reverse lexicographical works well for gemini-3 / gemini-2.5)
+    candidates.sort((a, b) => b.localeCompare(a));
+    return candidates;
+  } catch {
+    return [];
+  }
+}
+
 export async function scanChordSheetPhotos(
   files: File[],
   apiKey: string
@@ -104,7 +141,15 @@ export async function scanChordSheetPhotos(
     });
   });
 
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  const discovered = await discoverAvailableFlashModels(trimmedKey);
+  const models = Array.from(
+    new Set([
+      ...discovered,
+      'gemini-flash-latest',
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+    ])
+  );
   let lastError = 'Unbekannter Fehler bei der Gemini-Erkennung.';
 
   for (const model of models) {
@@ -129,9 +174,15 @@ export async function scanChordSheetPhotos(
       } catch {
         // ignore
       }
-      lastError = detail;
-      // Only retry fallback model on 404/model-unavailable
-      if (res.status === 404 || res.status === 503) continue;
+      lastError = `${model}: ${detail}`;
+      // Retry next model if this model is retired, not found, or temporarily overloaded
+      if (
+        res.status === 404 ||
+        res.status === 503 ||
+        /no longer available|not found|not supported|deprecated/i.test(detail)
+      ) {
+        continue;
+      }
       throw new Error(`Gemini API Fehler: ${detail}`);
     }
 
