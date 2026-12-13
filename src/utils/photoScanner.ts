@@ -98,14 +98,13 @@ async function discoverAvailableFlashModels(apiKey: string): Promise<string[]> {
           !name.includes('1.0') &&
           !name.includes('tts') &&
           !name.includes('audio') &&
-          !name.includes('image') &&
-          !name.includes('lite')
+          !name.includes('image')
         );
       })
       .map((m) => (m.name || '').replace(/^models\//, ''))
       .filter(Boolean);
 
-    // Prefer newest version numbers first (reverse lexicographical works well for gemini-3 / gemini-2.5)
+    // Prefer newest version numbers first
     candidates.sort((a, b) => b.localeCompare(a));
     return candidates;
   } catch {
@@ -144,10 +143,11 @@ export async function scanChordSheetPhotos(
   const discovered = await discoverAvailableFlashModels(trimmedKey);
   const models = Array.from(
     new Set([
+      'gemini-3.5-flash-lite',
+      'gemini-3.8-flash',
       ...discovered,
       'gemini-flash-latest',
       'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
     ])
   );
   let lastError = 'Unbekannter Fehler bei der Gemini-Erkennung.';
@@ -175,11 +175,12 @@ export async function scanChordSheetPhotos(
         // ignore
       }
       lastError = `${model}: ${detail}`;
-      // Retry next model if this model is retired, not found, or temporarily overloaded
+      // Retry next model if retired, not found, quota-limited on free tier, or overloaded
       if (
         res.status === 404 ||
+        res.status === 429 ||
         res.status === 503 ||
-        /no longer available|not found|not supported|deprecated/i.test(detail)
+        /no longer available|not found|not supported|deprecated|quota/i.test(detail)
       ) {
         continue;
       }
