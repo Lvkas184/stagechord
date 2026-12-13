@@ -1104,7 +1104,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           </div>
 
                           <div className="hidden sm:flex col-span-2 items-center gap-3 text-xs text-[#8e8579] font-sheet">
-                            <span>{song.bpm} BPM</span>
+                            <span className="min-w-[54px]">
+                              {song.bpm > 0 ? `${song.bpm} BPM` : '—'}
+                            </span>
                             <span>{formatDuration(song.durationSeconds)}</span>
                           </div>
 

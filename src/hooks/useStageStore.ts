@@ -6,7 +6,7 @@ const STORAGE_KEYS = {
   SONGS: 'stagechord_songs_v1',
   SETLISTS: 'stagechord_setlists_v1',
   DISPLAY: 'stagechord_display_v1',
-  UG_SYNCED: 'stagechord_ug_synced_v5',
+  UG_SYNCED: 'stagechord_ug_synced_v6',
 };
 
 const SETLIST_NAME_PATTERN = /akzente|palaver|setlist|nachtreffen|gig|auftritt|konzert/i;
@@ -111,7 +111,7 @@ export function useStageStore() {
       return;
     }
 
-    fetch(`${import.meta.env.BASE_URL}ug-library.json?v=5`, { cache: 'no-store' })
+    fetch(`${import.meta.env.BASE_URL}ug-library.json?v=6`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data || !Array.isArray(data.songs) || data.songs.length === 0) return;
@@ -139,12 +139,17 @@ export function useStageStore() {
                   }
                   return newSec;
                 });
+                const isCalibrated = existing.sections.some(
+                  (s) => Boolean(s.calibratedSeconds && s.calibratedSeconds > 0)
+                );
                 return {
                   ...existing,
                   title: updated.title,
                   artist: updated.artist,
                   originalKey: updated.originalKey,
                   originalCapo: updated.originalCapo ?? updated.capo,
+                  bpm: existing.bpm === 100 || existing.bpm === 0 ? updated.bpm : existing.bpm,
+                  durationSeconds: isCalibrated ? existing.durationSeconds : updated.durationSeconds,
                   sections: mergedSections,
                 };
               }

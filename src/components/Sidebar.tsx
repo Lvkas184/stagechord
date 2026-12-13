@@ -277,7 +277,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       {song.capo > 0 && (
                         <span className="text-sky-300/90 font-medium">Capo {song.capo}</span>
                       )}
-                      <span>{song.bpm} BPM</span>
+                      {song.bpm > 0 && <span>{song.bpm} BPM</span>}
                       <span>{formatDuration(song.durationSeconds)}</span>
                     </div>
                   </div>

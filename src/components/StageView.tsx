@@ -570,7 +570,7 @@ export const StageView: React.FC<StageViewProps> = ({
                 }`}
               >
                 <span>{song.artist}</span>
-                <span>{song.bpm} BPM</span>
+                {song.bpm > 0 && <span>{song.bpm} BPM</span>}
                 {wakeLocked && (
                   <span className="text-emerald-400/90 font-medium">Display wach</span>
                 )}
