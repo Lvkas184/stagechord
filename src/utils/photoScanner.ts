@@ -60,21 +60,28 @@ const TRANSCRIPTION_PROMPT = `Du bist ein präziser Musik-Transkriptions-Assiste
 Du erhältst ein oder mehrere Fotos desselben Songs in Papierform (in exakter Seitenreihenfolge: Seite 1, Seite 2, ...).
 
 AUFGABE:
-Kombiniere alle Seiten nahtlos zu EINEM einzigen, perfekt formatierten Chord-Sheet im Ultimate-Guitar-Textformat.
+Kombiniere alle Seiten nahtlos zu EINEM einzigen, silbengenau formatierten Chord-Sheet im ChordPro-Format.
 
 STRENGE REGELN:
-1. Gib NUR das fertige Chord-Sheet als reinen Text zurück — KEINE Markdown-Codeblöcke (\`\`\`), KEINE Erklärungen davor oder danach.
+1. Gib NUR das fertige Sheet als reinen Text zurück — KEINE Markdown-Codeblöcke (\`\`\`), KEINE Erklärungen davor oder danach.
 2. Wenn auf dem Blatt erkennbar, schreibe ganz oben die Metadaten-Zeilen (nur wenn vorhanden):
    Title: <Songtitel>
    Artist: <Künstler / Band>
-   Key: <Tonart, z. B. G, Am, F#m>
+   Key: <Tonart, z. B. C, G, Am, F#m>
    Capo: <Zahl 0-11, nur wenn angegeben>
    BPM: <Zahl, nur wenn angegeben>
-3. Nutze eckige Klammern für Abschnitte: [Intro], [Verse 1], [Pre-Chorus], [Chorus], [Bridge], [Solo], [Outro] usw.
-4. Setze JEDEN Akkord in der Zeile direkt ÜBER den Songtext exakt an die Zeichenposition (mit Leerzeichen ausgerichtet), an der er gespielt wird.
-5. Nutze internationale Akkord-Schreibweise (z. B. C, Am, G/B, Dsus4, Cadd9, F#m7, Em7 — bei deutschem "H" schreibe "B" und bei deutschem "B" schreibe "Bb", wenn eindeutig erkennbar, sonst wie abgedruckt).
-6. Behalte alle deutschen Umlaute (ä, ö, ü, ß) exakt bei.
-7. Entferne Seitenzahlen, Fußzeilen, Copyright-Blöcke oder doppelte Songtitel auf Seite 2/3, damit alle Seiten wie ein zusammenhängendes Sheet fließen.`;
+3. Nutze eckige Klammern auf einer eigenen Zeile für Abschnitte: [Intro], [Verse 1], [Verse 2], [Pre-Chorus], [Refrain], [Chorus], [Bridge], [Solo], [Outro] usw.
+4. WICHTIGSTE REGEL — SILBENGENAUE AKKORD-POSITIONIERUNG (CHORDPRO):
+   Schreibe JEDEN Akkord NICHT mit Leerzeichen in eine eigene Zeile darüber, sondern DIREKT in eckigen Klammern unmittelbar VOR den exakten Buchstaben / die exakte Silbe, über der der Akkord auf dem Papier steht!
+   Beispiel:
+   [C]It won't be easy, you'll think it's [F]strange,
+   when I try to ex[G7]plain how I feel.
+   That I still need your [C]love after all that I've done.
+   Achte penibel darauf, über welchem exakten Buchstaben jeder Akkord auf dem Foto steht!
+5. Reine Instrumental-/Intro-Zeilen ohne Text schreibe normal mit Leerzeichen getrennt (z. B. C   F   G7   C).
+6. Nutze internationale Akkord-Schreibweise (z. B. C, Am, G/B, Dsus4, Cadd9, F#m7, Em7, Cmaj7, Fmaj7 — bei deutschem "H" schreibe "B").
+7. Behalte alle deutschen Umlaute (ä, ö, ü, ß) exakt bei.
+8. Entferne Seitenzahlen, Fußzeilen, Copyright-Blöcke, Notenzeilen oder doppelte Songtitel auf Seite 2/3, damit alle Seiten wie ein zusammenhängendes Sheet fließen.`;
 
 async function discoverAvailableFlashModels(apiKey: string): Promise<string[]> {
   try {
