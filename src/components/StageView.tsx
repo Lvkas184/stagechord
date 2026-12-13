@@ -145,7 +145,9 @@ export const StageView: React.FC<StageViewProps> = ({
   const rafRef = useRef<number | null>(null);
   const lastFrameRef = useRef<number | null>(null);
   const isProgrammaticScrollRef = useRef(false);
+  const pinchStateRef = useRef<{ initialDist: number; initialFontSize: number } | null>(null);
 
+  const [pinchFontPreview, setPinchFontPreview] = useState<number | null>(null);
   const [isScrolling, setIsScrolling] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
@@ -441,6 +443,83 @@ export const StageView: React.FC<StageViewProps> = ({
   const bandKey = getBandKey(song.originalKey, song.transpose, song.useFlats);
   const guitarShapeKey = getGuitarShapeKey(song.originalKey, song.transpose, song.capo, song.useFlats);
   const orderedChords = useMemo(() => extractOrderedUniqueChords(song), [song]);
+
+  // Compute ideal font size so the longest line fits cleanly without wrapping
+  const fitFontToScreenWidth = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const origCapo = song.originalCapo ?? 0;
+    let maxChars = 28;
+    for (const sec of song.sections) {
+      for (const line of sec.lines) {
+        if (line.type === 'chords-lyrics') {
+          const chordStr = renderAlignedChordLine(
+            line,
+            song.transpose,
+            song.capo,
+            song.useFlats,
+            origCapo
+          );
+          maxChars = Math.max(maxChars, line.lyrics.length, chordStr.length);
+        } else if (line.type === 'chords-only') {
+          const chordStr = renderAlignedChordLine(
+            line,
+            song.transpose,
+            song.capo,
+            song.useFlats,
+            origCapo
+          );
+          maxChars = Math.max(maxChars, chordStr.length);
+        } else if (line.type === 'lyrics-only') {
+          maxChars = Math.max(maxChars, line.lyrics.length);
+        }
+      }
+    }
+    const availableWidth = Math.max(240, container.clientWidth - 40) / (display.columns === 2 ? 2.15 : 1);
+    // Monospace character width is roughly 0.61 * fontSize
+    const idealPx = Math.floor(availableWidth / (Math.min(maxChars, 72) * 0.61));
+    const clamped = Math.min(26, Math.max(9, idealPx));
+    onUpdateDisplay((d) => ({ ...d, fontSize: clamped }));
+  }, [song, display.columns, onUpdateDisplay]);
+
+  // 2-Finger Pinch-to-Zoom on the sheet canvas (smoothly scales fontSize 9..32px)
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStateRef.current = {
+        initialDist: Math.hypot(dx, dy),
+        initialFontSize: display.fontSize,
+      };
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2 && pinchStateRef.current) {
+      e.preventDefault();
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      if (pinchStateRef.current.initialDist > 10) {
+        const scale = dist / pinchStateRef.current.initialDist;
+        const nextSize = Math.min(
+          32,
+          Math.max(9, Math.round(pinchStateRef.current.initialFontSize * scale))
+        );
+        setPinchFontPreview(nextSize);
+        if (nextSize !== display.fontSize) {
+          onUpdateDisplay((d) => ({ ...d, fontSize: nextSize }));
+        }
+      }
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length < 2 && pinchStateRef.current) {
+      pinchStateRef.current = null;
+      window.setTimeout(() => setPinchFontPreview(null), 500);
+    }
+  };
 
   const adjustSpeed = (delta: number) => {
     onUpdateSong(song.id, (s) => ({
@@ -889,14 +968,14 @@ export const StageView: React.FC<StageViewProps> = ({
 
             <div>
               <div className="flex items-center justify-between mb-1.5 text-xs">
-                <span className="text-[#8e8579]">Schriftgröße</span>
+                <span className="text-[#8e8579]">Schriftgröße (auch 2-Finger-Zoom)</span>
                 <span className="font-sheet font-semibold text-[#f5a623]">{display.fontSize}px</span>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() =>
-                    onUpdateDisplay((d) => ({ ...d, fontSize: Math.max(13, d.fontSize - 1) }))
+                    onUpdateDisplay((d) => ({ ...d, fontSize: Math.max(9, d.fontSize - 1) }))
                   }
                   className={`flex-1 py-2 rounded-xl border text-sm font-semibold ${
                     isDark ? 'bg-white/[0.04] border-white/[0.08]' : 'bg-stone-100 border-stone-200'
@@ -906,8 +985,20 @@ export const StageView: React.FC<StageViewProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={fitFontToScreenWidth}
+                  title="Automatisch an Display-Breite anpassen"
+                  className={`px-3 py-2 rounded-xl border text-xs font-semibold ${
+                    isDark
+                      ? 'bg-[#f5a623]/15 border-[#f5a623]/35 text-[#f5a623]'
+                      : 'bg-amber-100 border-amber-300 text-amber-900'
+                  }`}
+                >
+                  Anpassen
+                </button>
+                <button
+                  type="button"
                   onClick={() =>
-                    onUpdateDisplay((d) => ({ ...d, fontSize: Math.min(30, d.fontSize + 1) }))
+                    onUpdateDisplay((d) => ({ ...d, fontSize: Math.min(32, d.fontSize + 1) }))
                   }
                   className={`flex-1 py-2 rounded-xl border text-sm font-semibold ${
                     isDark ? 'bg-white/[0.04] border-white/[0.08]' : 'bg-stone-100 border-stone-200'
@@ -1055,10 +1146,20 @@ export const StageView: React.FC<StageViewProps> = ({
         </div>
       )}
 
+      {/* Subtle Live Pinch-Zoom Pill */}
+      {pinchFontPreview !== null && (
+        <div className="pointer-events-none absolute top-28 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-[#161412]/90 border border-[#f5a623]/40 text-xs font-sheet font-bold text-[#f5a623] shadow-xl backdrop-blur-md">
+          Zoom: {pinchFontPreview}px
+        </div>
+      )}
+
       {/* Main Sheet Canvas */}
       <div
         ref={scrollContainerRef}
         onScroll={handleManualScroll}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
         onClick={() => {
           if (openPopover) {
             setOpenPopover(null);
@@ -1069,7 +1170,7 @@ export const StageView: React.FC<StageViewProps> = ({
             toggleAutoScroll();
           }
         }}
-        className="flex-1 overflow-y-auto sheet-scroll px-5 sm:px-10 lg:px-14 pt-6 pb-44"
+        className="flex-1 overflow-y-auto sheet-scroll px-4 sm:px-10 lg:px-14 pt-5 pb-44"
       >
         <div className="mx-auto max-w-4xl">
           {/* Optional Guitar Chord Diagrams Strip (Ordered by First Appearance) */}
@@ -1302,10 +1403,10 @@ export const StageView: React.FC<StageViewProps> = ({
                         {lineCue && <div className="mb-1">{renderCuePill(lineCue, openLineCue)}</div>}
 
                         {line.type === 'chords-lyrics' && (
-                          <div>
+                          <div className="overflow-x-auto no-scrollbar">
                             {display.showChords && (
                               <pre
-                                className={`whitespace-pre-wrap font-bold tracking-tight select-none ${
+                                className={`whitespace-pre font-bold tracking-tight select-none ${
                                   isDark ? 'text-[#f5a623]' : 'text-amber-700'
                                 }`}
                                 style={{ lineHeight: 1.25 }}
@@ -1320,7 +1421,7 @@ export const StageView: React.FC<StageViewProps> = ({
                               </pre>
                             )}
                             <pre
-                              className={`whitespace-pre-wrap font-normal ${
+                              className={`whitespace-pre font-normal ${
                                 isDark ? 'text-[#f5f0e8]' : 'text-[#1c1916]'
                               }`}
                             >
@@ -1331,7 +1432,7 @@ export const StageView: React.FC<StageViewProps> = ({
 
                         {line.type === 'chords-only' && display.showChords && (
                           <pre
-                            className={`whitespace-pre-wrap font-bold tracking-wide ${
+                            className={`overflow-x-auto no-scrollbar whitespace-pre font-bold tracking-wide ${
                               isDark ? 'text-[#f5a623]' : 'text-amber-700'
                             }`}
                           >
@@ -1347,7 +1448,7 @@ export const StageView: React.FC<StageViewProps> = ({
 
                         {line.type === 'lyrics-only' && (
                           <pre
-                            className={`whitespace-pre-wrap font-normal ${
+                            className={`overflow-x-auto no-scrollbar whitespace-pre font-normal ${
                               isDark ? 'text-[#f5f0e8]' : 'text-[#1c1916]'
                             }`}
                           >
