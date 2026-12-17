@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CollectionKind, DisplaySettings, Setlist, Song } from '../types/song';
 import { createInitialData } from '../data/sampleSongs';
-import { normalizeSongSections } from '../utils/ugParser';
+import { cleanSongStructure } from '../utils/ugParser';
 import {
   CloudSyncConfig,
   consumePairingHash,
@@ -69,12 +69,14 @@ function sanitizeSongEntities(song: Song): Song {
     }),
   }));
 
+  const cleaned = cleanSongStructure(decodedSections, decodeEntities(song.notes));
+
   return {
     ...song,
     title: decodeEntities(song.title),
     artist: decodeEntities(song.artist),
-    notes: decodeEntities(song.notes),
-    sections: normalizeSongSections(decodedSections),
+    notes: cleaned.notes,
+    sections: cleaned.sections,
   };
 }
 
@@ -175,25 +177,28 @@ export function useStageStore() {
 
         if (remote) {
           const merged = mergeStageData(current, remote);
+          const cleanedSongs = merged.songs.map(sanitizeSongEntities);
+          const normalizedSetlists = merged.setlists.map(normalizeSetlistKind);
           skipNextPushRef.current = true;
-          setSongs(merged.songs.map(sanitizeSongEntities));
-          setSetlists(merged.setlists.map(normalizeSetlistKind));
+          setSongs(cleanedSongs);
+          setSetlists(normalizedSetlists);
           setDeletedSongIds(merged.deletedSongIds);
           setDeletedSetlistIds(merged.deletedSetlistIds);
 
           await pushToGist(cfg, {
             version: 1,
             updatedAt: Date.now(),
-            songs: merged.songs,
-            setlists: merged.setlists,
+            songs: cleanedSongs,
+            setlists: normalizedSetlists,
             deletedSongIds: merged.deletedSongIds,
             deletedSetlistIds: merged.deletedSetlistIds,
           });
         } else {
+          const cleanedLocal = current.songs.map(sanitizeSongEntities);
           await pushToGist(cfg, {
             version: 1,
             updatedAt: Date.now(),
-            songs: current.songs,
+            songs: cleanedLocal,
             setlists: current.setlists,
             deletedSongIds: current.deletedSongIds,
             deletedSetlistIds: current.deletedSetlistIds,

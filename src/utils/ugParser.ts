@@ -80,10 +80,10 @@ function parseChordProLine(line: string): { chords: ChordPosition[]; lyrics: str
  * while pure playing instructions like "[Softly]" or "[Nur Gitarre]" do NOT create fake sections.
  */
 const KNOWN_SECTION_RE =
-  /^(?:intro|verse|vers|strophe|pre[\s-]*chorus|pre[\s-]*chors|pre[\s-]*refrain|chorus|refrain|post[\s–-]*chorus|out[\s-]*chorus|bridge|brücke|solo|guitar\s*solo|bass[\s-]*solo|instrumental|interlude|zwischenspiel|break|breakdown|build|drop|hook|outro|spoken\s*outro|ending|coda|tag|part|end\s*verse|vamp|riff|turnaround)(?:\s*\d+[a-z]?|\s+[a-z])?$/i;
+  /^(?:intro(?:\s+melody)?|verse|vers|strophe|pre[\s-]*chorus|pre[\s-]*chors|pre[\s-]*refrain|chorus|refrain|post[\s–-]*chorus|out[\s-]*chorus|bridge|brücke|solo|guitar\s*solo|bass[\s-]*solo|instrumental|interlude|zwischenspiel|break|breakdown|build|drop|hook|outro|spoken\s*outro|ending|coda|tag|part|end\s*verse|vamp|riff|turnaround)(?:\s*(?:\d+[a-z]?|i{1,3}|iv|[a-z]))?$/i;
 
 export function parseSectionHeaderLine(trimmed: string): { name: string; cueText?: string } | null {
-  // Pattern 1: "[Verse 1]" or "[Verse 1] Abwechselnd L fängt an" or "[Intro] - 8 x 1 Takt"
+  // Pattern 1: "[Verse 1]" or "[Verse 1] Abwechselnd L fängt an" or "[Intro] - 8 x 1 Takt" or "[Verse II] wie V1"
   const bracketMatch = trimmed.match(/^\[([^\]]+)\](?:\s*(?:[-–—:]\s*)?(.+))?$/);
   if (bracketMatch) {
     const inner = bracketMatch[1].trim();
@@ -91,9 +91,9 @@ export function parseSectionHeaderLine(trimmed: string): { name: string; cueText
     if (KNOWN_SECTION_RE.test(inner)) {
       return { name: inner, cueText: trailing || undefined };
     }
-    // Also accept "[Verse 1 - N]" or "[Chorus (x2)]" where the bracket starts with a known section
+    // Also accept "[Verse 1: Chelsea Cutler]", "[Verse: Ryan Hennessy]", "[Verse 1 - N]", "[Chorus (x2)]"
     const innerSplit = inner.match(
-      /^((?:intro|verse|vers|strophe|pre[\s-]*chorus|pre[\s-]*chors|pre[\s-]*refrain|chorus|refrain|post[\s–-]*chorus|out[\s-]*chorus|bridge|brücke|solo|guitar\s*solo|bass[\s-]*solo|instrumental|interlude|zwischenspiel|break|breakdown|build|drop|hook|outro|spoken\s*outro|ending|coda|tag|part|end\s*verse|vamp|riff|turnaround)(?:\s*\d+)?)\s*(?:[-–—:]\s*|\((.+)\)\s*$)(.*)$/i
+      /^((?:intro|verse|vers|strophe|pre[\s-]*chorus|pre[\s-]*chors|pre[\s-]*refrain|chorus|refrain|post[\s–-]*chorus|out[\s-]*chorus|bridge|brücke|solo|guitar\s*solo|bass[\s-]*solo|instrumental|interlude|zwischenspiel|break|breakdown|build|drop|hook|outro|spoken\s*outro|ending|coda|tag|part|end\s*verse|vamp|riff|turnaround)(?:\s*(?:\d+|i{1,3}|iv))?)\s*(?:[-–—:]\s*|\((.+)\)\s*$)(.*)$/i
     );
     if (innerSplit) {
       const name = innerSplit[1].trim();
@@ -106,13 +106,99 @@ export function parseSectionHeaderLine(trimmed: string): { name: string; cueText
 
   // Pattern 2: Plain header without brackets like "Verse 1:", "Chorus", "Refrain 2:"
   const plainMatch = trimmed.match(
-    /^(Intro|Verse\s*\d*|Vers\s*\d*|Strophe\s*\d*|Pre-?Chorus|Pre-?Refrain|Chorus\s*\d*|Refrain\s*\d*|Bridge|Brücke|Solo|Interlude|Instrumental|Outro|Ending|Hook|Tag)\s*:?$/i
+    /^(Intro|Verse\s*(?:\d+|i{1,3}|iv)?|Vers\s*\d*|Strophe\s*\d*|Pre-?Chorus|Pre-?Refrain|Chorus\s*\d*|Refrain\s*\d*|Bridge|Brücke|Solo|Interlude|Instrumental|Outro|Ending|Hook|Tag)\s*:?$/i
   );
   if (plainMatch) {
     return { name: plainMatch[1].trim() };
   }
 
   return null;
+}
+
+const UG_PREAMBLE_NOISE_RE =
+  /^(?:[-=_*~\s]{4,}|tabbed\s+by\b|from\s+album\s*:|album\s*:|written\s+by\b|artist\s*:|song\s*:|title\s*:|part\s+of\s+the\s+song\s*:|tutorial\s+video\s*:|https?:\/\/|capo\b|standard\s+tun|tuning\s*:|time\s+\d\/\d|key\s+of\b|hello\s+people|play\s*:\s*[A-GH]|.*\b[x0-9]{6}\b.*)$/i;
+
+function isPurePreambleNoise(line: string): boolean {
+  const t = line.trim();
+  if (!t) return true;
+  return UG_PREAMBLE_NOISE_RE.test(t);
+}
+
+/**
+ * Cleans up an entire song's sections & notes:
+ * 1. Splits out inline "[Verse 1] Abwechselnd L fängt an" / "[Verse II] ..." lines glued into another section
+ * 2. Normalizes "[Verse 1: Artist]" headers into clean Section Name + Band Cue
+ * 3. Removes redundant "[Chords]" voicing-legend sections (StageChord has built-in SVG chord diagrams)
+ * 4. Removes fake "Intro / Teil 1" preamble sections (moves real band notes cleanly into song.notes, drops UG tab clutter)
+ * 5. Merges non-musical bracket instructions ("[Softly]", "[Forte]") back into their section
+ */
+export function cleanSongStructure(
+  sections: SongSection[],
+  existingNotes = ''
+): { sections: SongSection[]; notes: string } {
+  const normalized = normalizeSongSections(sections);
+  const extraNotes: string[] = [];
+  const cleaned: SongSection[] = [];
+
+  for (let i = 0; i < normalized.length; i++) {
+    const sec = normalized[i];
+    const secNameTrim = sec.name.trim();
+
+    // 1. Normalize section names like "Verse 1: Chelsea Cutler" or "Verse: Ryan Hennessy"
+    const colonNoteMatch = secNameTrim.match(
+      /^((?:intro|verse|vers|strophe|pre[\s-]*chorus|chorus|refrain|bridge|solo|outro)(?:\s*(?:\d+|i{1,3}|iv))?)\s*[:–—-]\s*(.+)$/i
+    );
+    if (colonNoteMatch) {
+      sec.name = colonNoteMatch[1].trim();
+      const noteText = colonNoteMatch[2].trim();
+      if (noteText && !sec.cue) {
+        sec.cue = { id: uid('cue'), text: noteText, color: 'amber' };
+      }
+    }
+
+    // 2. Drop redundant "[Chords]" / "[CHORDS]" legend sections when real song sections exist
+    if (/^chords?$/i.test(sec.name.trim()) && normalized.length > 1) {
+      continue;
+    }
+
+    // 3. Handle fake "Intro / Teil 1" preamble section when real sections follow it
+    if (
+      i === 0 &&
+      normalized.length > 1 &&
+      /^intro \/ teil 1$/i.test(sec.name.trim()) &&
+      !sec.calibratedSeconds
+    ) {
+      const hasMusicalContent = sec.lines.some(
+        (ln) => ln.type === 'chords-lyrics' || ln.type === 'chords-only' || ln.type === 'tab'
+      );
+      if (!hasMusicalContent) {
+        const usefulLines = sec.lines
+          .filter((ln): ln is Extract<SongLine, { type: 'lyrics-only' }> => ln.type === 'lyrics-only')
+          .map((ln) => ln.lyrics.trim())
+          .filter((txt) => txt.length > 0 && !isPurePreambleNoise(txt));
+        // Keep short personal band notes (e.g. "Intro + Refrain 4x. Ende: HARD CUT.") in song.notes
+        if (usefulLines.length > 0 && usefulLines.length <= 5) {
+          const joined = usefulLines.join(' · ');
+          if (joined.length <= 280 && !existingNotes.includes(joined)) {
+            extraNotes.push(joined);
+          }
+        }
+        continue;
+      }
+    }
+
+    cleaned.push(sec);
+  }
+
+  const finalNotes =
+    extraNotes.length > 0
+      ? [existingNotes.trim(), ...extraNotes].filter(Boolean).join('\n')
+      : existingNotes;
+
+  return {
+    sections: cleaned.length > 0 ? cleaned : normalized,
+    notes: finalNotes,
+  };
 }
 
 /**
@@ -477,6 +563,7 @@ export function parseUltimateGuitarText(rawText: string, fallbackTitle = 'Neuer 
   }
 
   const nonEmptySections = sections.filter((s) => s.lines.length > 0 || sections.length === 1);
+  const cleaned = cleanSongStructure(nonEmptySections, noteParts.join(' • '));
 
   if (!originalKey && firstDetectedChord) {
     // Extract simple key from first chord (e.g. G, Em, Am)
@@ -490,8 +577,8 @@ export function parseUltimateGuitarText(rawText: string, fallbackTitle = 'Neuer 
     originalKey: originalKey || 'G',
     capo,
     bpm,
-    notes: noteParts.join(' • '),
-    sections: nonEmptySections,
+    notes: cleaned.notes,
+    sections: cleaned.sections,
     chordCount,
   };
 }
