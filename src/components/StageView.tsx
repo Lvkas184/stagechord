@@ -892,7 +892,7 @@ export const StageView: React.FC<StageViewProps> = ({
             : 'bg-[#f7f4ee]/90 border-black/[0.08]'
         }`}
       >
-        <div className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 py-2.5 sm:py-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 px-3 sm:px-6 py-2 sm:py-3">
           {/* Left: Back / Menu + Song Identity */}
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
             {!stageMode && (
@@ -963,8 +963,8 @@ export const StageView: React.FC<StageViewProps> = ({
             </div>
           </div>
 
-          {/* Right: Focused Stage Controls (clean icon pills on Phone & iPad, labels on wide desktop) */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {/* Right: Focused Stage Controls (clean row on Phone, icon pills on iPad, labels on wide desktop) */}
+          <div className="flex items-center justify-between sm:justify-end gap-1 sm:gap-1.5 shrink-0 overflow-x-auto no-scrollbar">
             {setlistNav && (
               <div
                 className={`flex items-center rounded-full border overflow-hidden ${

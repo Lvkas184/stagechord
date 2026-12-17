@@ -162,11 +162,11 @@ export function cleanSongStructure(
     }
 
     // 3. Handle fake "Intro / Teil 1" preamble section when real sections follow it
+    // Always remove non-musical preamble sections even if they were previously calibrated by accident
     if (
       i === 0 &&
       normalized.length > 1 &&
-      /^intro \/ teil 1$/i.test(sec.name.trim()) &&
-      !sec.calibratedSeconds
+      /^intro \/ teil 1$/i.test(sec.name.trim())
     ) {
       const hasMusicalContent = sec.lines.some(
         (ln) => ln.type === 'chords-lyrics' || ln.type === 'chords-only' || ln.type === 'tab'
