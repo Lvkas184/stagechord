@@ -2405,35 +2405,37 @@ export const StageView: React.FC<StageViewProps> = ({
                 </button>
               </div>
 
-              {/* Per-Section Direct Seconds Tuner (No Guitar Juggling!) */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
+              {/* Per-Section Direct Seconds Tuner (Manual Input + +/-2s + Delete Calibrated Values) */}
+              <div className="space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-xs font-semibold text-[#f5f0e8]">
-                      Einzelne Abschnitte feinjustieren
+                      Abschnitte manuell anpassen (Sekunden)
                     </div>
                     <div className="text-[11px] text-[#8e8579]">
-                      Einfach nach dem Spielen kurz schneller/langsamer stellen
+                      Wert direkt antippen & eingeben, oder mit −2s / +2s feinjustieren
                     </div>
                   </div>
-                  {isSongCalibrated && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateSong(song.id, (s) => ({
-                          ...s,
-                          sections: s.sections.map((sec) => ({
-                            ...sec,
-                            calibratedSeconds: undefined,
-                          })),
-                        }))
-                      }
-                      className="text-[11px] text-rose-300 hover:underline shrink-0"
-                    >
-                      Alle reset
-                    </button>
-                  )}
                 </div>
+
+                {isSongCalibrated && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSong(song.id, (s) => ({
+                        ...s,
+                        sections: s.sections.map((sec) => ({
+                          ...sec,
+                          calibratedSeconds: undefined,
+                        })),
+                      }))
+                    }
+                    className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-rose-500/10 border border-rose-400/30 text-rose-300 hover:bg-rose-500/20 text-xs font-semibold transition"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Alle kalibrierten Werte löschen</span>
+                  </button>
+                )}
 
                 {(() => {
                   const totalWeight = Math.max(
@@ -2457,8 +2459,17 @@ export const StageView: React.FC<StageViewProps> = ({
                           : estimatedSec;
 
                         const adjustSec = (delta: number) => {
-                          const next = Math.max(3, Math.min(240, shownSec + delta));
+                          const next = Math.max(2, Math.min(300, shownSec + delta));
                           saveSectionCalibration(sec.id, next);
+                        };
+
+                        const clearSectionCalibration = () => {
+                          onUpdateSong(song.id, (s) => ({
+                            ...s,
+                            sections: s.sections.map((it) =>
+                              it.id === sec.id ? { ...it, calibratedSeconds: undefined } : it
+                            ),
+                          }));
                         };
 
                         return (
@@ -2482,7 +2493,7 @@ export const StageView: React.FC<StageViewProps> = ({
                                 {sec.name}
                               </div>
                               <div className="text-[10px] text-[#8e8579] truncate">
-                                {hasCustom ? 'Angepasst' : 'Auto-Schätzung'}
+                                {hasCustom ? 'Kalibriert' : 'Auto-Schätzung'}
                                 {sec.cue ? ` · ${sec.cue.text}` : ''}
                               </div>
                             </button>
@@ -2494,40 +2505,61 @@ export const StageView: React.FC<StageViewProps> = ({
                                 title="2s kürzer (schneller scrollen)"
                                 className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-sheet"
                               >
-                                −2s
+                                −2
                               </button>
-                              <span
-                                className={`font-sheet text-xs font-bold min-w-[34px] text-center ${
-                                  hasCustom ? 'text-emerald-300' : 'text-[#c9c0b4]'
-                                }`}
-                              >
-                                {shownSec}s
-                              </span>
+                              <div className="relative flex items-center">
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={2}
+                                  max={300}
+                                  key={`${sec.id}_${hasCustom ? shownSec : 'auto_' + estimatedSec}`}
+                                  defaultValue={shownSec}
+                                  onBlur={(e) => {
+                                    const raw = e.target.value.trim();
+                                    if (!raw) {
+                                      if (hasCustom) clearSectionCalibration();
+                                      return;
+                                    }
+                                    const parsed = Number(raw);
+                                    if (!Number.isNaN(parsed) && parsed >= 2 && parsed <= 300) {
+                                      if (parsed !== shownSec || hasCustom) {
+                                        saveSectionCalibration(sec.id, Math.round(parsed));
+                                      }
+                                    }
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      (e.target as HTMLInputElement).blur();
+                                    }
+                                  }}
+                                  aria-label={`Sekunden für ${sec.name}`}
+                                  className={`w-[50px] rounded-lg border px-1.5 py-1 pr-4 text-right font-sheet text-xs font-bold focus:outline-none focus:border-[#f5a623] ${
+                                    hasCustom
+                                      ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-300'
+                                      : 'bg-white/[0.04] border-white/[0.1] text-[#e5ded3]'
+                                  }`}
+                                />
+                                <span className="pointer-events-none absolute right-1.5 text-[10px] text-[#8e8579] font-sheet">
+                                  s
+                                </span>
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => adjustSec(2)}
                                 title="2s länger (langsamer scrollen)"
                                 className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-sheet"
                               >
-                                +2s
+                                +2
                               </button>
                               {hasCustom && (
                                 <button
                                   type="button"
-                                  title="Zurück auf Auto"
-                                  onClick={() =>
-                                    onUpdateSong(song.id, (s) => ({
-                                      ...s,
-                                      sections: s.sections.map((it) =>
-                                        it.id === sec.id
-                                          ? { ...it, calibratedSeconds: undefined }
-                                          : it
-                                      ),
-                                    }))
-                                  }
-                                  className="p-1 rounded-lg text-[#8e8579] hover:text-[#f5f0e8]"
+                                  title="Kalibrierten Wert löschen (zurück auf Auto)"
+                                  onClick={clearSectionCalibration}
+                                  className="p-1.5 rounded-lg text-rose-300/80 hover:text-rose-200 hover:bg-rose-500/15 transition"
                                 >
-                                  <RotateCcw className="w-3 h-3" />
+                                  <X className="w-3.5 h-3.5" />
                                 </button>
                               )}
                             </div>
