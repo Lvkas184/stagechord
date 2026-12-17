@@ -74,10 +74,128 @@ function parseChordProLine(line: string): { chords: ChordPosition[]; lyrics: str
   return { chords, lyrics };
 }
 
+/**
+ * Matches genuine musical section names (English & German) so that
+ * "[Verse 1] Abwechselnd L fängt an" becomes Section "Verse 1" + Cue "Abwechselnd L fängt an",
+ * while pure playing instructions like "[Softly]" or "[Nur Gitarre]" do NOT create fake sections.
+ */
+const KNOWN_SECTION_RE =
+  /^(?:intro|verse|vers|strophe|pre[\s-]*chorus|pre[\s-]*chors|pre[\s-]*refrain|chorus|refrain|post[\s–-]*chorus|out[\s-]*chorus|bridge|brücke|solo|guitar\s*solo|bass[\s-]*solo|instrumental|interlude|zwischenspiel|break|breakdown|build|drop|hook|outro|spoken\s*outro|ending|coda|tag|part|end\s*verse|vamp|riff|turnaround)(?:\s*\d+[a-z]?|\s+[a-z])?$/i;
+
+export function parseSectionHeaderLine(trimmed: string): { name: string; cueText?: string } | null {
+  // Pattern 1: "[Verse 1]" or "[Verse 1] Abwechselnd L fängt an" or "[Intro] - 8 x 1 Takt"
+  const bracketMatch = trimmed.match(/^\[([^\]]+)\](?:\s*(?:[-–—:]\s*)?(.+))?$/);
+  if (bracketMatch) {
+    const inner = bracketMatch[1].trim();
+    const trailing = bracketMatch[2]?.trim();
+    if (KNOWN_SECTION_RE.test(inner)) {
+      return { name: inner, cueText: trailing || undefined };
+    }
+    // Also accept "[Verse 1 - N]" or "[Chorus (x2)]" where the bracket starts with a known section
+    const innerSplit = inner.match(
+      /^((?:intro|verse|vers|strophe|pre[\s-]*chorus|pre[\s-]*chors|pre[\s-]*refrain|chorus|refrain|post[\s–-]*chorus|out[\s-]*chorus|bridge|brücke|solo|guitar\s*solo|bass[\s-]*solo|instrumental|interlude|zwischenspiel|break|breakdown|build|drop|hook|outro|spoken\s*outro|ending|coda|tag|part|end\s*verse|vamp|riff|turnaround)(?:\s*\d+)?)\s*(?:[-–—:]\s*|\((.+)\)\s*$)(.*)$/i
+    );
+    if (innerSplit) {
+      const name = innerSplit[1].trim();
+      const note = (innerSplit[2] || innerSplit[3] || '').trim();
+      const combinedCue = [note, trailing].filter(Boolean).join(' · ');
+      return { name, cueText: combinedCue || undefined };
+    }
+    return null;
+  }
+
+  // Pattern 2: Plain header without brackets like "Verse 1:", "Chorus", "Refrain 2:"
+  const plainMatch = trimmed.match(
+    /^(Intro|Verse\s*\d*|Vers\s*\d*|Strophe\s*\d*|Pre-?Chorus|Pre-?Refrain|Chorus\s*\d*|Refrain\s*\d*|Bridge|Brücke|Solo|Interlude|Instrumental|Outro|Ending|Hook|Tag)\s*:?$/i
+  );
+  if (plainMatch) {
+    return { name: plainMatch[1].trim() };
+  }
+
+  return null;
+}
+
+/**
+ * Cleans up sections on already-imported songs:
+ * - Splits out inline "[Verse 1] Abwechselnd L fängt an" lines that were previously glued inside Intro/other sections
+ * - Turns trailing notes into clean Band Cues
+ * - Merges tiny fake instruction sections (e.g. "[Softly]", "[Forte]") back into the adjacent musical section
+ */
+export function normalizeSongSections(sections: SongSection[]): SongSection[] {
+  const splitSections: SongSection[] = [];
+
+  for (const sec of sections) {
+    let current: SongSection = { ...sec, lines: [] };
+    splitSections.push(current);
+
+    for (const ln of sec.lines) {
+      if (ln.type === 'lyrics-only') {
+        const header = parseSectionHeaderLine(ln.lyrics.trim());
+        if (header) {
+          // If current section has no lines yet and has a generic name, replace it; otherwise start a new section
+          if (current.lines.length === 0 && !current.calibratedSeconds) {
+            current.name = header.name;
+            if (header.cueText && !current.cue) {
+              current.cue = { id: uid('cue'), text: header.cueText, color: 'amber' };
+            }
+          } else {
+            // Trim trailing empty lines from previous section
+            while (current.lines.length > 0 && current.lines[current.lines.length - 1].type === 'empty') {
+              current.lines.pop();
+            }
+            current = {
+              id: uid('sec'),
+              name: header.name,
+              cue: header.cueText
+                ? { id: uid('cue'), text: header.cueText, color: 'amber' }
+                : undefined,
+              lines: [],
+            };
+            splitSections.push(current);
+          }
+          continue;
+        }
+      }
+      current.lines.push(ln);
+    }
+
+    while (current.lines.length > 0 && current.lines[current.lines.length - 1].type === 'empty') {
+      current.lines.pop();
+    }
+  }
+
+  // Merge non-musical fake instruction sections (e.g. "Softly", "Forte", "Chords") into neighbor
+  const merged: SongSection[] = [];
+  for (const sec of splitSections) {
+    const isReal =
+      KNOWN_SECTION_RE.test(sec.name.trim()) ||
+      /^(intro \/ teil 1|song)$/i.test(sec.name.trim());
+    const looksLikeChordLegend = /^(chords?|tuning)$/i.test(sec.name.trim());
+    if (!isReal && !looksLikeChordLegend && merged.length > 0 && !sec.calibratedSeconds) {
+      const prev = merged[merged.length - 1];
+      if (sec.name.trim().length > 0 && sec.name.trim().length < 60) {
+        prev.lines.push({
+          id: uid('ln'),
+          type: 'lyrics-only',
+          lyrics: `(${sec.name.trim()})`,
+        });
+      }
+      prev.lines.push(...sec.lines);
+      continue;
+    }
+    if (sec.lines.length > 0 || merged.length === 0) {
+      merged.push(sec);
+    }
+  }
+
+  return merged.length > 0 ? merged : sections;
+}
+
 function isChordProInlineLine(line: string): boolean {
   // e.g. "[G]When I find [D]myself" — has [Chord] mixed with text outside brackets
   const trimmed = line.trim();
   if (/^\[[^\]]+\]$/.test(trimmed)) return false; // Section header like [Chorus]
+  if (parseSectionHeaderLine(trimmed)) return false; // Section header with trailing band note like "[Verse 1] L fängt an"
   return /\[[A-GH][#b]?[^\]]*\]/.test(trimmed);
 }
 
@@ -232,26 +350,35 @@ export function parseUltimateGuitarText(rawText: string, fallbackTitle = 'Neuer 
       continue;
     }
 
-    // Section header like [Verse 1], [Chorus], [Bridge], [Intro], [Solo], [Outro]
-    const bracketHeader = trimmed.match(/^\[([^\]]+)\]$/);
-    const colonHeader =
-      !bracketHeader &&
-      /^(Intro|Verse\s*\d*|Strophe\s*\d*|Pre-Chorus|Chorus|Refrain|Bridge|Solo|Interlude|Instrumental|Outro|Ending|Hook|Tag)\s*:?$/i.test(
-        trimmed
-      );
-
-    if (bracketHeader || colonHeader) {
-      const sectionName = bracketHeader ? bracketHeader[1].trim() : trimmed.replace(/:$/, '').trim();
-      currentSection = {
+    // Section header like [Verse 1], [Verse 1] Abwechselnd L fängt an, [Chorus], [Bridge], [Intro], [Solo], [Outro]
+    // Non-musical bracket instructions like [Softly] or [Nur Gitarre] stay inside the current section instead of splitting it.
+    const parsedHeader = parseSectionHeaderLine(trimmed);
+    if (parsedHeader) {
+      const nextSec: SongSection = {
         id: uid('sec'),
-        name: sectionName,
+        name: parsedHeader.name,
+        cue: parsedHeader.cueText
+          ? { id: uid('cue'), text: parsedHeader.cueText, color: 'amber' }
+          : undefined,
         lines: [],
       };
-      sections.push(currentSection);
+      currentSection = nextSec;
+      sections.push(nextSec);
       continue;
     }
 
     const sec = ensureSection('Intro / Teil 1');
+
+    // Bracketed playing instruction like [Softly] or [Nur Gitarre] stays inside the current section as a note
+    const instructionOnly = trimmed.match(/^\[([^\]]+)\]$/);
+    if (instructionOnly && !isChordLine(instructionOnly[1])) {
+      sec.lines.push({
+        id: uid('ln'),
+        type: 'lyrics-only',
+        lyrics: `(${instructionOnly[1].trim()})`,
+      });
+      continue;
+    }
 
     // Tab line
     if (isTabLine(line)) {
@@ -288,6 +415,7 @@ export function parseUltimateGuitarText(rawText: string, fallbackTitle = 'Neuer 
       const nextIsLyric =
         nextTrimmed.length > 0 &&
         !/^\[.+\]$/.test(nextTrimmed) &&
+        !parseSectionHeaderLine(nextTrimmed) &&
         !isChordLine(nextLine) &&
         !isTabLine(nextLine) &&
         !isChordProInlineLine(nextLine);

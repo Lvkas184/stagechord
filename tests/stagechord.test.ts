@@ -243,3 +243,27 @@ Refrain`;
   assert.equal(parsed.sections[5].name, 'Refrain');
   assert.equal(parsed.sections[5].lines.length, 1);
 });
+
+test('parseUltimateGuitarText splits inline band-note headers like "[Verse 1] Abwechselnd L fängt an" and ignores non-section bracket cues', () => {
+  const sheet = `[Intro]
+G C F C G F
+
+[Verse 1] Abwechselnd L fängt an
+G                   C
+Don't wanna be an American idiot
+
+[Softly]
+G                   C
+Quiet guitar part
+
+[Chorus]
+C
+Welcome to a new kind of tension`;
+
+  const parsed = parseUltimateGuitarText(sheet);
+  assert.deepEqual(
+    parsed.sections.map((s) => s.name),
+    ['Intro', 'Verse 1', 'Chorus']
+  );
+  assert.equal(parsed.sections[1].cue?.text, 'Abwechselnd L fängt an');
+});

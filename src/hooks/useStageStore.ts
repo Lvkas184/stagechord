@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CollectionKind, DisplaySettings, Setlist, Song } from '../types/song';
 import { createInitialData } from '../data/sampleSongs';
+import { normalizeSongSections } from '../utils/ugParser';
 import {
   CloudSyncConfig,
   consumePairingHash,
@@ -45,33 +46,35 @@ function decodeEntities(str: string): string {
 }
 
 function sanitizeSongEntities(song: Song): Song {
+  const decodedSections = song.sections.map((sec) => ({
+    ...sec,
+    name: decodeEntities(sec.name),
+    cue: sec.cue ? { ...sec.cue, text: decodeEntities(sec.cue.text) } : undefined,
+    lines: sec.lines.map((ln) => {
+      if (ln.type === 'chords-lyrics') {
+        return {
+          ...ln,
+          lyrics: decodeEntities(ln.lyrics),
+          cue: ln.cue ? { ...ln.cue, text: decodeEntities(ln.cue.text) } : undefined,
+        };
+      }
+      if (ln.type === 'lyrics-only') {
+        return {
+          ...ln,
+          lyrics: decodeEntities(ln.lyrics),
+          cue: ln.cue ? { ...ln.cue, text: decodeEntities(ln.cue.text) } : undefined,
+        };
+      }
+      return ln;
+    }),
+  }));
+
   return {
     ...song,
     title: decodeEntities(song.title),
     artist: decodeEntities(song.artist),
     notes: decodeEntities(song.notes),
-    sections: song.sections.map((sec) => ({
-      ...sec,
-      name: decodeEntities(sec.name),
-      cue: sec.cue ? { ...sec.cue, text: decodeEntities(sec.cue.text) } : undefined,
-      lines: sec.lines.map((ln) => {
-        if (ln.type === 'chords-lyrics') {
-          return {
-            ...ln,
-            lyrics: decodeEntities(ln.lyrics),
-            cue: ln.cue ? { ...ln.cue, text: decodeEntities(ln.cue.text) } : undefined,
-          };
-        }
-        if (ln.type === 'lyrics-only') {
-          return {
-            ...ln,
-            lyrics: decodeEntities(ln.lyrics),
-            cue: ln.cue ? { ...ln.cue, text: decodeEntities(ln.cue.text) } : undefined,
-          };
-        }
-        return ln;
-      }),
-    })),
+    sections: normalizeSongSections(decodedSections),
   };
 }
 
