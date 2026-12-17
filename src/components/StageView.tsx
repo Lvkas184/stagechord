@@ -262,7 +262,9 @@ export const StageView: React.FC<StageViewProps> = ({
   const detectCurrentSection = useCallback(
     (container: HTMLDivElement): SongSection | null => {
       const containerRect = container.getBoundingClientRect();
-      const guideY = containerRect.top + containerRect.height * 0.28;
+      // Anchor right near the top of the sheet viewport (52px) so scrolling past
+      // Griffbilder & Notes to place Intro at the top NEVER skips Intro's calibrated time!
+      const guideY = containerRect.top + 52;
       let current: SongSection | null = song.sections[0] ?? null;
 
       for (const sec of song.sections) {
@@ -429,12 +431,31 @@ export const StageView: React.FC<StageViewProps> = ({
       setIsScrolling(false);
       return;
     }
+
+    // If the user is still sitting above the first section (e.g. Griffbilder & Notes are above Intro),
+    // smoothly glide Intro right to the top reading line so calibrated time starts cleanly on Intro
+    // instead of burning seconds scrolling past Griffbilder & Notes!
+    const container = scrollContainerRef.current;
+    const firstSec = song.sections[0];
+    const firstEl = firstSec ? sectionRefs.current[firstSec.id] : null;
+    if (container && firstEl) {
+      const cRect = container.getBoundingClientRect();
+      const fRect = firstEl.getBoundingClientRect();
+      if (fRect.top > cRect.top + 64) {
+        const targetTop = Math.max(0, firstEl.offsetTop - 20);
+        scrollFloatRef.current = targetTop;
+        lastProgrammaticScrollTopRef.current = targetTop;
+        manualCooldownUntilRef.current = performance.now() + 450;
+        container.scrollTo({ top: targetTop, behavior: 'smooth' });
+      }
+    }
+
     if (display.autoScrollCountdownSeconds > 0) {
       setCountdown(display.autoScrollCountdownSeconds);
     } else {
       setIsScrolling(true);
     }
-  }, [countdown, isScrolling, display.autoScrollCountdownSeconds]);
+  }, [countdown, isScrolling, display.autoScrollCountdownSeconds, song.sections]);
 
   const saveSectionCalibration = useCallback(
     (sectionId: string, seconds: number) => {
@@ -562,7 +583,7 @@ export const StageView: React.FC<StageViewProps> = ({
     const container = scrollContainerRef.current;
     const targetEl = sectionRefs.current[sectionId];
     if (!container || !targetEl) return;
-    const offset = Math.max(0, targetEl.offsetTop - 96);
+    const offset = Math.max(0, targetEl.offsetTop - 20);
     scrollFloatRef.current = offset;
     lastProgrammaticScrollTopRef.current = offset;
     // Give smooth scroll animation time to land before Auto-Scroll resumes from the new section
@@ -1665,17 +1686,6 @@ export const StageView: React.FC<StageViewProps> = ({
         )}
       </header>
 
-      {/* Subtle Reading Guide Line (upper 28% of sheet area) */}
-      {display.showReadingGuide && (isScrolling || countdown !== null) && (
-        <div
-          className="pointer-events-none absolute left-0 right-0 z-10"
-          style={{ top: '32%' }}
-        >
-          <div className="h-[1.5px] w-full bg-gradient-to-r from-[#f5a623]/75 via-[#f5a623]/20 to-transparent" />
-          <div className="w-2 h-2 -mt-[5px] ml-2 rounded-full bg-[#f5a623] shadow-[0_0_10px_rgba(245,166,35,0.9)]" />
-        </div>
-      )}
-
       {/* Hands-Free Count-in Overlay */}
       {countdown !== null && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
@@ -1705,13 +1715,24 @@ export const StageView: React.FC<StageViewProps> = ({
         </div>
       )}
 
-      {/* Main Sheet Canvas */}
-      <div
-        ref={scrollContainerRef}
-        onScroll={handleManualScroll}
-        onClick={handleSheetClick}
-        className="flex-1 overflow-y-auto sheet-scroll px-4 sm:px-10 lg:px-14 pt-5 pb-44"
-      >
+      {/* Main Sheet Canvas + Top Reading Anchor Line */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        {display.showReadingGuide && (isScrolling || countdown !== null) && (
+          <div
+            className="pointer-events-none absolute left-0 right-0 z-10"
+            style={{ top: '28px' }}
+          >
+            <div className="h-[1.5px] w-full bg-gradient-to-r from-[#f5a623]/75 via-[#f5a623]/20 to-transparent" />
+            <div className="w-2 h-2 -mt-[5px] ml-2 rounded-full bg-[#f5a623] shadow-[0_0_10px_rgba(245,166,35,0.9)]" />
+          </div>
+        )}
+
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleManualScroll}
+          onClick={handleSheetClick}
+          className="flex-1 overflow-y-auto sheet-scroll px-4 sm:px-10 lg:px-14 pt-5 pb-44"
+        >
         <div className="mx-auto max-w-4xl">
           {/* Optional Guitar Chord Diagrams Strip (Ordered by First Appearance) */}
           {display.showChords && orderedChords.length > 0 && (
@@ -2060,6 +2081,7 @@ export const StageView: React.FC<StageViewProps> = ({
               </div>
             </div>
           )}
+        </div>
         </div>
       </div>
 
