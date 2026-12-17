@@ -15,7 +15,7 @@ const STORAGE_KEYS = {
   SONGS: 'stagechord_songs_v1',
   SETLISTS: 'stagechord_setlists_v1',
   DISPLAY: 'stagechord_display_v1',
-  UG_SYNCED: 'stagechord_ug_synced_v6',
+  UG_SYNCED: 'stagechord_ug_synced_v7',
   DELETED_SONGS: 'stagechord_deleted_songs_v1',
   DELETED_SETLISTS: 'stagechord_deleted_setlists_v1',
 };
@@ -270,60 +270,32 @@ export function useStageStore() {
       return;
     }
 
-    fetch(`${import.meta.env.BASE_URL}ug-library.json?v=6`, { cache: 'no-store' })
+    fetch(`${import.meta.env.BASE_URL}ug-library.json?v=7`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data || !Array.isArray(data.songs) || data.songs.length === 0) return;
 
         const incomingSongs: Song[] = data.songs;
         const incomingSetlists: Setlist[] = Array.isArray(data.setlists) ? data.setlists : [];
+        const deletedSongsSet = new Set(latestRef.current.deletedSongIds);
+        const deletedSetlistsSet = new Set(latestRef.current.deletedSetlistIds);
 
         setSongs((prev) => {
-          const incomingById = new Map(incomingSongs.map((s) => [s.id, s]));
-          const nonDemo = prev
-            .filter((s) => !s.id.startsWith('demo_'))
-            .map((existing) => {
-              const updated = incomingById.get(existing.id);
-              if (updated) {
-                // Refresh decoded lyrics/titles/originalCapo while preserving user cues, calibrations & settings
-                const mergedSections = updated.sections.map((newSec, idx) => {
-                  const oldSec = existing.sections[idx];
-                  if (oldSec && oldSec.name === newSec.name) {
-                    return {
-                      ...newSec,
-                      cue: oldSec.cue,
-                      speedMultiplier: oldSec.speedMultiplier,
-                      calibratedSeconds: oldSec.calibratedSeconds,
-                    };
-                  }
-                  return newSec;
-                });
-                const isCalibrated = existing.sections.some(
-                  (s) => Boolean(s.calibratedSeconds && s.calibratedSeconds > 0)
-                );
-                return {
-                  ...existing,
-                  title: updated.title,
-                  artist: updated.artist,
-                  originalKey: updated.originalKey,
-                  originalCapo: updated.originalCapo ?? updated.capo,
-                  bpm: existing.bpm === 100 || existing.bpm === 0 ? updated.bpm : existing.bpm,
-                  durationSeconds: isCalibrated ? existing.durationSeconds : updated.durationSeconds,
-                  sections: mergedSections,
-                };
-              }
-              return existing;
-            });
+          const nonDemo = prev.filter((s) => !s.id.startsWith('demo_'));
           const existingIds = new Set(nonDemo.map((s) => s.id));
-          const fresh = incomingSongs.filter((s) => !existingIds.has(s.id));
-          return [...nonDemo, ...fresh];
+          const fresh = incomingSongs
+            .filter((s) => !existingIds.has(s.id) && !deletedSongsSet.has(s.id))
+            .map(sanitizeSongEntities);
+          return fresh.length > 0 ? [...nonDemo, ...fresh] : nonDemo;
         });
 
         setSetlists((prev) => {
           const nonDemo = prev.filter((sl) => sl.id !== 'setlist_proberaum');
           const existingIds = new Set(nonDemo.map((sl) => sl.id));
-          const fresh = incomingSetlists.filter((sl) => !existingIds.has(sl.id));
-          return [...nonDemo, ...fresh];
+          const fresh = incomingSetlists
+            .filter((sl) => !existingIds.has(sl.id) && !deletedSetlistsSet.has(sl.id))
+            .map(normalizeSetlistKind);
+          return fresh.length > 0 ? [...fresh, ...nonDemo] : nonDemo;
         });
 
         try {
