@@ -80,9 +80,15 @@ function parseChordProLine(line: string): { chords: ChordPosition[]; lyrics: str
  * while pure playing instructions like "[Softly]" or "[Nur Gitarre]" do NOT create fake sections.
  */
 const KNOWN_SECTION_RE =
-  /^(?:intro(?:\s+melody)?|verse|vers|strophe|pre[\s-]*chorus|pre[\s-]*chors|pre[\s-]*refrain|chorus|refrain|post[\s–-]*chorus|out[\s-]*chorus|bridge|brücke|solo|guitar\s*solo|bass[\s-]*solo|instrumental|interlude|zwischenspiel|break|breakdown|build|drop|hook|outro|spoken\s*outro|ending|coda|tag|part|end\s*verse|vamp|riff|turnaround)(?:\s*(?:\d+[a-z]?|i{1,3}|iv|[a-z]))?$/i;
+  /^(?:intro(?:\s+melody)?|verse|vers|strophe|pre[\s-]*chorus|pre[\s-]*chors|pre[\s-]*refrain|chorus|refrain(?:\s*\/\s*outro)?|post[\s–-]*chorus|out[\s-]*chorus|bridge|brücke|solo|guitar\s*solo|bass[\s-]*solo|instrumental|interlude|zwischenspiel|break|breakdown|build|drop|hook|outro|spoken\s*outro|ending|coda|tag|part|end\s*verse|vamp|riff|turnaround)(?:\s*(?:\d+[a-z]?|i{1,3}|iv|[a-z]))?$/i;
 
 export function parseSectionHeaderLine(trimmed: string): { name: string; cueText?: string } | null {
+  // Pattern 0: Parenthesized combined header like "(Refrain / Outro)" or "(Chorus / Outro)"
+  const parenSectionMatch = trimmed.match(/^\(\s*(refrain\s*\/\s*outro|chorus\s*\/\s*outro|outro|refrain|chorus|bridge|solo)\s*\)$/i);
+  if (parenSectionMatch) {
+    return { name: parenSectionMatch[1].trim() };
+  }
+
   // Pattern 1: "[Verse 1]" or "[Verse 1] Abwechselnd L fängt an" or "[Intro] - 8 x 1 Takt" or "[Verse II] wie V1"
   const bracketMatch = trimmed.match(/^\[([^\]]+)\](?:\s*(?:[-–—:]\s*)?(.+))?$/);
   if (bracketMatch) {

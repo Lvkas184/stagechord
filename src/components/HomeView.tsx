@@ -391,7 +391,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#f5a623] text-[#0d0c0b] font-semibold text-sm hover:brightness-105 transition"
                 >
                   <Play className="w-4 h-4 fill-current" />
-                  Bühne starten
+                  Auftritt starten
                 </button>
               )}
 
@@ -901,7 +901,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#f5a623]/15 text-[#f5a623] hover:bg-[#f5a623] hover:text-[#0d0c0b] text-xs font-semibold transition"
                         >
                           <Play className="w-3 h-3 fill-current" />
-                          Bühne starten
+                          Auftritt starten
                         </button>
                       )}
                     </div>

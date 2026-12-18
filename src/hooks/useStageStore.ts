@@ -15,7 +15,7 @@ const STORAGE_KEYS = {
   SONGS: 'stagechord_songs_v1',
   SETLISTS: 'stagechord_setlists_v1',
   DISPLAY: 'stagechord_display_v1',
-  UG_SYNCED: 'stagechord_ug_synced_v7',
+  UG_SYNCED: 'stagechord_ug_synced_v8',
   DELETED_SONGS: 'stagechord_deleted_songs_v1',
   DELETED_SETLISTS: 'stagechord_deleted_setlists_v1',
 };
@@ -270,18 +270,51 @@ export function useStageStore() {
       return;
     }
 
-    fetch(`${import.meta.env.BASE_URL}ug-library.json?v=7`, { cache: 'no-store' })
+    fetch(`${import.meta.env.BASE_URL}ug-library.json?v=8`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data || !Array.isArray(data.songs) || data.songs.length === 0) return;
 
         const incomingSongs: Song[] = data.songs;
+        const incomingById = new Map(incomingSongs.map((s) => [s.id, s]));
         const incomingSetlists: Setlist[] = Array.isArray(data.setlists) ? data.setlists : [];
         const deletedSongsSet = new Set(latestRef.current.deletedSongIds);
         const deletedSetlistsSet = new Set(latestRef.current.deletedSetlistIds);
 
+        // Targeted v8 rehearsal fixes for Sex on Fire (Capo 4), Nur Ein Wort (Capo 4 + Refrain/Outro split), Fallen Leaves (clean ending)
+        const PATCHED_V8_IDS = new Set(['ug_723359', 'ug_31194230', 'ug_1448949']);
+
         setSongs((prev) => {
-          const nonDemo = prev.filter((s) => !s.id.startsWith('demo_'));
+          const nonDemo = prev
+            .filter((s) => !s.id.startsWith('demo_'))
+            .map((existing) => {
+              if (PATCHED_V8_IDS.has(existing.id)) {
+                const patched = incomingById.get(existing.id);
+                if (patched) {
+                  // Preserve existing section calibrations by name where possible
+                  const oldCalByName = new Map<string, number>();
+                  for (const os of existing.sections) {
+                    if (os.calibratedSeconds && os.calibratedSeconds > 0 && !oldCalByName.has(os.name)) {
+                      oldCalByName.set(os.name, os.calibratedSeconds);
+                    }
+                  }
+                  return {
+                    ...patched,
+                    scrollSpeedMultiplier: existing.scrollSpeedMultiplier,
+                    sections: patched.sections.map((ns) => ({
+                      ...ns,
+                      // Don't carry over old broken Bridge calibration on Nur Ein Wort (was calibrated on 23 lines!)
+                      calibratedSeconds:
+                        existing.id === 'ug_31194230' && /^bridge$/i.test(ns.name)
+                          ? undefined
+                          : oldCalByName.get(ns.name),
+                    })),
+                    updatedAt: Date.now(),
+                  };
+                }
+              }
+              return existing;
+            });
           const existingIds = new Set(nonDemo.map((s) => s.id));
           const fresh = incomingSongs
             .filter((s) => !existingIds.has(s.id) && !deletedSongsSet.has(s.id))

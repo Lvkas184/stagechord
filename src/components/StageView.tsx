@@ -432,30 +432,12 @@ export const StageView: React.FC<StageViewProps> = ({
       return;
     }
 
-    // If the user is still sitting above the first section (e.g. Griffbilder & Notes are above Intro),
-    // smoothly glide Intro right to the top reading line so calibrated time starts cleanly on Intro
-    // instead of burning seconds scrolling past Griffbilder & Notes!
-    const container = scrollContainerRef.current;
-    const firstSec = song.sections[0];
-    const firstEl = firstSec ? sectionRefs.current[firstSec.id] : null;
-    if (container && firstEl) {
-      const cRect = container.getBoundingClientRect();
-      const fRect = firstEl.getBoundingClientRect();
-      if (fRect.top > cRect.top + 64) {
-        const targetTop = Math.max(0, firstEl.offsetTop - 20);
-        scrollFloatRef.current = targetTop;
-        lastProgrammaticScrollTopRef.current = targetTop;
-        manualCooldownUntilRef.current = performance.now() + 450;
-        container.scrollTo({ top: targetTop, behavior: 'smooth' });
-      }
-    }
-
     if (display.autoScrollCountdownSeconds > 0) {
       setCountdown(display.autoScrollCountdownSeconds);
     } else {
       setIsScrolling(true);
     }
-  }, [countdown, isScrolling, display.autoScrollCountdownSeconds, song.sections]);
+  }, [countdown, isScrolling, display.autoScrollCountdownSeconds]);
 
   const saveSectionCalibration = useCallback(
     (sectionId: string, seconds: number) => {
@@ -1070,26 +1052,28 @@ export const StageView: React.FC<StageViewProps> = ({
               </button>
             )}
 
-            {/* Cues Mode Toggle */}
-            <button
-              type="button"
-              onClick={() => {
-                setCueEditMode((v) => !v);
-                setChordNudgeMode(false);
-                setSelectedChordTarget(null);
-              }}
-              title="Band-Cues & Sektions-Tempo"
-              className={`flex items-center gap-1.5 p-2 xl:px-3 rounded-full border text-xs font-medium transition ${
-                cueEditMode
-                  ? 'bg-violet-500 text-white border-violet-400'
-                  : isDark
-                  ? 'bg-white/[0.04] border-white/[0.08] text-[#c9c0b4] hover:text-[#f5f0e8]'
-                  : 'bg-white border-black/10 text-stone-700 hover:bg-stone-100'
-              }`}
-            >
-              <Tag className="w-4 h-4" />
-              <span className="hidden xl:inline">Cues</span>
-            </button>
+            {/* Cues Mode Toggle (hidden in distraction-free Gig Mode) */}
+            {!stageMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCueEditMode((v) => !v);
+                  setChordNudgeMode(false);
+                  setSelectedChordTarget(null);
+                }}
+                title="Band-Cues & Sektions-Tempo"
+                className={`flex items-center gap-1.5 p-2 xl:px-3 rounded-full border text-xs font-medium transition ${
+                  cueEditMode
+                    ? 'bg-violet-500 text-white border-violet-400'
+                    : isDark
+                    ? 'bg-white/[0.04] border-white/[0.08] text-[#c9c0b4] hover:text-[#f5f0e8]'
+                    : 'bg-white border-black/10 text-stone-700 hover:bg-stone-100'
+                }`}
+              >
+                <Tag className="w-4 h-4" />
+                <span className="hidden xl:inline">Cues</span>
+              </button>
+            )}
 
             {/* Independent Chord Nudge Mode */}
             {!stageMode && (
@@ -2060,22 +2044,46 @@ export const StageView: React.FC<StageViewProps> = ({
                 isDark ? 'border-white/[0.08]' : 'border-black/10'
               }`}
             >
-              <div>
-                <div className="text-xs font-medium text-[#f5a623]">Nächster Song</div>
-                <div className="text-lg font-semibold mt-0.5 group-hover:text-[#f5a623] transition">
+              <div className="space-y-1.5 min-w-0">
+                {activeSetlist?.id === 'ug_pl_cas_auftritt' && setlistNav.index === 8 && (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[11px] font-bold">
+                    ☕ PAUSE — Danach Set 2
+                  </div>
+                )}
+                {activeSetlist?.id === 'ug_pl_cas_auftritt' && setlistNav.index === 15 && (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-300 text-[11px] font-bold">
+                    🔥 ZUGABE
+                  </div>
+                )}
+                <div className="text-xs font-medium text-[#f5a623]">
+                  Nächster Song ({setlistNav.index + 2} / {setlistNav.total})
+                </div>
+                <div className="text-lg font-semibold mt-0.5 group-hover:text-[#f5a623] transition truncate">
                   {setlistNav.nextSong.title}
                 </div>
-                <div className="text-xs text-[#8e8579]">
-                  {setlistNav.nextSong.artist}, Tonart{' '}
-                  {getBandKey(
-                    setlistNav.nextSong.originalKey,
-                    setlistNav.nextSong.transpose,
-                    setlistNav.nextSong.useFlats
-                  )}
-                  {setlistNav.nextSong.capo > 0 ? `, Capo ${setlistNav.nextSong.capo}` : ''}
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#8e8579]">
+                  <span>
+                    {setlistNav.nextSong.artist}, Tonart{' '}
+                    {getBandKey(
+                      setlistNav.nextSong.originalKey,
+                      setlistNav.nextSong.transpose,
+                      setlistNav.nextSong.useFlats
+                    )}
+                  </span>
+                  {setlistNav.nextSong.capo !== song.capo ? (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 font-semibold text-[11px]">
+                      {setlistNav.nextSong.capo > 0
+                        ? `⚡ Capo → Bund ${setlistNav.nextSong.capo}`
+                        : '⚡ Capo abnehmen'}
+                    </span>
+                  ) : setlistNav.nextSong.capo > 0 ? (
+                    <span className="text-sky-300/80 font-medium">
+                      Capo {setlistNav.nextSong.capo} bleibt
+                    </span>
+                  ) : null}
                 </div>
               </div>
-              <div className="flex items-center gap-1 px-4 py-2 rounded-full bg-[#f5a623] text-[#0d0c0b] font-semibold text-xs shrink-0">
+              <div className="flex items-center gap-1 px-4 py-2.5 rounded-full bg-[#f5a623] text-[#0d0c0b] font-semibold text-xs shrink-0">
                 Weiter
                 <ChevronRight className="w-4 h-4" />
               </div>
@@ -2317,31 +2325,52 @@ export const StageView: React.FC<StageViewProps> = ({
               </button>
             </div>
 
-            {/* Tempo & Section Tuner / Calibration & Duration */}
+            {/* Right Side of Transport: 1-Tap Next Song in Gig Mode, or Tempo Tuner in Rehearsal Mode */}
             <div className="flex items-center gap-1.5 pr-1">
-              <button
-                type="button"
-                onClick={() => setShowTempoTuner(true)}
-                title="Sektions-Tempo & Kalibrierung anpassen"
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium transition ${
-                  isSongCalibrated
-                    ? isDark
-                      ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                      : 'bg-emerald-100 text-emerald-800'
-                    : isDark
-                    ? 'bg-white/[0.06] text-[#c9c0b4] hover:text-[#f5f0e8] hover:bg-white/[0.1]'
-                    : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
-                }`}
-              >
-                <Activity className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">
-                  {isSongCalibrated ? 'Tempo ✓' : 'Tempo'}
-                </span>
-              </button>
+              {stageMode && setlistNav?.nextId && setlistNav.nextSong ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectSong(setlistNav.nextId!, activeSetlist?.id)}
+                  title={`Nächster Song: ${setlistNav.nextSong.title}`}
+                  className="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-[#f5f0e8] text-xs font-semibold transition"
+                >
+                  <span className="max-w-[90px] sm:max-w-[140px] truncate">
+                    {setlistNav.nextSong.title}
+                  </span>
+                  {setlistNav.nextSong.capo !== song.capo && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-sky-500/25 text-sky-300 text-[10px] font-bold shrink-0">
+                      {setlistNav.nextSong.capo > 0 ? `C${setlistNav.nextSong.capo}` : 'C0'}
+                    </span>
+                  )}
+                  <ChevronRight className="w-4 h-4 text-[#f5a623] shrink-0" />
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowTempoTuner(true)}
+                    title="Sektions-Tempo & Kalibrierung anpassen"
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium transition ${
+                      isSongCalibrated
+                        ? isDark
+                          ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                          : 'bg-emerald-100 text-emerald-800'
+                        : isDark
+                        ? 'bg-white/[0.06] text-[#c9c0b4] hover:text-[#f5f0e8] hover:bg-white/[0.1]'
+                        : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                    }`}
+                  >
+                    <Activity className="w-3.5 h-3.5" />
+                    <span className="hidden md:inline">
+                      {isSongCalibrated ? 'Tempo ✓' : 'Tempo'}
+                    </span>
+                  </button>
 
-              <span className="hidden sm:inline text-xs font-sheet text-[#8e8579] min-w-[36px] text-right">
-                {formatDuration(effectiveDuration)}
-              </span>
+                  <span className="hidden sm:inline text-xs font-sheet text-[#8e8579] min-w-[36px] text-right">
+                    {formatDuration(effectiveDuration)}
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>

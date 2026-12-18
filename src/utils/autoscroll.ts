@@ -34,7 +34,8 @@ export function computeScrollPxPerSecond({
     const calibratedPxPerSec =
       (currentSectionHeightPx + sectionGapPx) / currentSection.calibratedSeconds;
     const secMult = currentSection.speedMultiplier ?? 1.0;
-    return calibratedPxPerSec * safeMult * secMult;
+    // Safety clamp (max 95 px/s) so a mis-calibrated or merged section can never shoot off-screen
+    return Math.min(95, calibratedPxPerSec * safeMult * secMult);
   }
 
   const basePxPerSec = maxScroll / Math.max(30, songDurationSeconds);
