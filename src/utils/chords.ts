@@ -40,15 +40,19 @@ const NON_CHORD_MARKERS = new Set([
   '-',
   '–',
   '—',
+  'x1',
   'x2',
   'x3',
   'x4',
+  '1x',
   '2x',
   '3x',
   '4x',
+  '(1x)',
   '(2x)',
   '(3x)',
   '(4x)',
+  '(x1)',
   '(x2)',
   '(x3)',
   '(x4)',
@@ -61,8 +65,8 @@ export function isChordToken(rawToken: string): boolean {
   if (!token) return false;
   if (NON_CHORD_MARKERS.has(token)) return true;
 
-  // Strip surrounding parentheses/brackets/stars often found in UG sheets like (G) or G*
-  const cleaned = token.replace(/^[([*]+/, '').replace(/[)\]*.,:;!]+$/, '');
+  // Strip surrounding parentheses/brackets/stars/tildes often found in UG sheets like (G), G*, Dm~~
+  const cleaned = token.replace(/^[([*]+/, '').replace(/[)\]*~.,:;!]+$/, '');
   if (!cleaned) return false;
   if (NON_CHORD_MARKERS.has(cleaned)) return true;
 
@@ -140,9 +144,9 @@ export function transposeChord(chord: string, semitones: number, useFlats: boole
   const trimmed = chord.trim();
   if (!trimmed || NON_CHORD_MARKERS.has(trimmed)) return chord;
 
-  // Preserve leading/trailing punctuation like (G) or G*
+  // Preserve leading/trailing punctuation like (G), G*, or Dm~~
   const leadMatch = trimmed.match(/^([([*]*)/);
-  const trailMatch = trimmed.match(/([)\]*.,:;!]*)$/);
+  const trailMatch = trimmed.match(/([)\]*~.,:;!]*)$/);
   const lead = leadMatch ? leadMatch[1] : '';
   const trail = trailMatch ? trailMatch[1] : '';
   const core = trimmed.slice(lead.length, trimmed.length - trail.length);

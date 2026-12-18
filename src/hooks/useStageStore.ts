@@ -15,7 +15,7 @@ const STORAGE_KEYS = {
   SONGS: 'stagechord_songs_v1',
   SETLISTS: 'stagechord_setlists_v1',
   DISPLAY: 'stagechord_display_v1',
-  UG_SYNCED: 'stagechord_ug_synced_v8',
+  UG_SYNCED: 'stagechord_ug_synced_v9',
   DELETED_SONGS: 'stagechord_deleted_songs_v1',
   DELETED_SETLISTS: 'stagechord_deleted_setlists_v1',
 };
@@ -270,7 +270,7 @@ export function useStageStore() {
       return;
     }
 
-    fetch(`${import.meta.env.BASE_URL}ug-library.json?v=8`, { cache: 'no-store' })
+    fetch(`${import.meta.env.BASE_URL}ug-library.json?v=9`, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data || !Array.isArray(data.songs) || data.songs.length === 0) return;
@@ -281,14 +281,21 @@ export function useStageStore() {
         const deletedSongsSet = new Set(latestRef.current.deletedSongIds);
         const deletedSetlistsSet = new Set(latestRef.current.deletedSetlistIds);
 
-        // Targeted v8 rehearsal fixes for Sex on Fire (Capo 4), Nur Ein Wort (Capo 4 + Refrain/Outro split), Fallen Leaves (clean ending)
-        const PATCHED_V8_IDS = new Set(['ug_723359', 'ug_31194230', 'ug_1448949']);
+        // Targeted rehearsal fixes: Sex on Fire (Capo 4), Nur Ein Wort (Capo 4 + Refrain/Outro split),
+        // Fallen Leaves (clean ending), Left Outside Alone (Capo 5 + Dm~~ chords), Schrei Nach Liebe (Capo 5)
+        const PATCHED_IDS = new Set([
+          'ug_723359',
+          'ug_31194230',
+          'ug_1448949',
+          'ug_137632',
+          'ug_1059104',
+        ]);
 
         setSongs((prev) => {
           const nonDemo = prev
             .filter((s) => !s.id.startsWith('demo_'))
             .map((existing) => {
-              if (PATCHED_V8_IDS.has(existing.id)) {
+              if (PATCHED_IDS.has(existing.id)) {
                 const patched = incomingById.get(existing.id);
                 if (patched) {
                   // Preserve existing section calibrations by name where possible

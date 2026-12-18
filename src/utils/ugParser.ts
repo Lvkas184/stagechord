@@ -193,7 +193,38 @@ export function cleanSongStructure(
       }
     }
 
-    cleaned.push(sec);
+    // Upgrade any previously misclassified "lyrics-only" chord lines (e.g. "A  Dm~~  Gm~~" or "Am C G6 1x")
+    // into real transposable chords-lyrics / chords-only lines!
+    const upgradedLines: SongLine[] = [];
+    for (let li = 0; li < sec.lines.length; li++) {
+      const ln = sec.lines[li];
+      if (ln.type === 'lyrics-only' && isChordLine(ln.lyrics)) {
+        const chords = extractChordsFromLine(ln.lyrics);
+        const nextLn = li + 1 < sec.lines.length ? sec.lines[li + 1] : null;
+        if (nextLn && nextLn.type === 'lyrics-only' && !isChordLine(nextLn.lyrics)) {
+          upgradedLines.push({
+            id: ln.id,
+            type: 'chords-lyrics',
+            chords,
+            lyrics: nextLn.lyrics,
+            cue: ln.cue ?? nextLn.cue,
+          });
+          li++; // consumed lyric line
+        } else {
+          upgradedLines.push({
+            id: ln.id,
+            type: 'chords-only',
+            chords,
+            raw: ln.lyrics,
+            cue: ln.cue,
+          });
+        }
+        continue;
+      }
+      upgradedLines.push(ln);
+    }
+
+    cleaned.push({ ...sec, lines: upgradedLines });
   }
 
   const finalNotes =
